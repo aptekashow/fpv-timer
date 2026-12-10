@@ -1,0 +1,59 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r windows_app/requirements.txt
+          pip install pyinstaller
+
+      - name: Build application
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name FPVTimer --collect-all customtkinter windows_app/fpv_timer.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart('v') } else { "1.1.0" }
+          iscc /DMyAppVersion=$version windows_app/installer.iss
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FPV-Timer-Windows
+          path: |
+            dist/FPVTimer/
+            dist/FPV-Timer-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/FPV-Timer-Setup.exe
+            dist/FPVTimer/FPVTimer.exe
+          generate_release_notes: true
