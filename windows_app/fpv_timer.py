@@ -516,6 +516,7 @@ class FPVTimerApp:
                 card = self.pilot_cards.get(p["id"])
                 if card:
                     card["frame"].configure(border_color="#1D2D45", border_width=1)
+        self.update_pilot_cards()
         self.root.after(250, self.animate)
 
     def edit_pilots(self):
