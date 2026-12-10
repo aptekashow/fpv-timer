@@ -520,6 +520,9 @@ class FPVTimerApp:
         elif kind in ("transport_error", "transport_closed"):
             self.connection_text.set("ОШИБКА WI-FI / НЕТ СВЯЗИ")
             self.connection_badge.configure(text_color="#FFB86B", fg_color="#302315")
+            self.connect_btn.configure(state="normal")
+            self.disconnect_btn.configure(state="disabled")
+            self.receiver_text.set("ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ")
             self.last_event_text.set(event.get("message", "Соединение потеряно"))
         elif kind == "reader_error":
             self.disconnect()
