@@ -381,7 +381,7 @@ class FPVTimerApp:
         else:
             if self.serial_port is None or not self.serial_port.is_open:
                 raise OSError("Нет подключения USB")
-            self.serial_port.write((command + "\\n").encode("utf-8"))
+            self.serial_port.write((command + "\n").encode("utf-8"))
 
     def reader_loop(self):
         while not self.stop_reader.is_set():
