@@ -17,7 +17,7 @@
 - **Сброс заезда** — очистить результаты и отправить приёмнику команду `RESET`.
 - **Экспорт CSV** или **Ctrl+E** — сохранить круги в CSV для Excel.
 
-Имена пилотов сохраняются в `%APPDATA%\\FPVTimer\\pilots.json`.
+Имена пилотов сохраняются в `%APPDATA%\FPVTimer\pilots.json`.
 
 ## Сборка EXE
 
@@ -29,7 +29,7 @@ py -m pip install pyinstaller
 py -m PyInstaller --noconfirm --clean --windowed --name FPVTimer --collect-all customtkinter windows_app/fpv_timer.py
 ```
 
-Готовая программа: `dist\\FPVTimer\\FPVTimer.exe`.
+Готовая программа: `dist\FPVTimer\FPVTimer.exe`.
 
 Полноценный установщик создаётся GitHub Actions из файла `windows_app/installer.iss`. Для публикации установщика создайте тег вида `v1.1.0`; собранные EXE и Setup.exe появятся в GitHub Release.
 
