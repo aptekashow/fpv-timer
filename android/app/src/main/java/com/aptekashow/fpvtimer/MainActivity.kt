@@ -262,7 +262,7 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     maxLines = 4
                 }
-                val lp = LinearLayout.LayoutParams(0, 0, 1f)
+                val lp = LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)
                 lp.setMargins(if (index == 0) 0 else 4, 0, if (index == rowPilots.lastIndex) 0 else 4, 6)
                 row.addView(card, lp)
                 cardViews[p.id] = card
