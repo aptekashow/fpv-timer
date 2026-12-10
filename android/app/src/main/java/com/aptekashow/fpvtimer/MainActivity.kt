@@ -103,7 +103,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener { if (socket == null) connectWifi() else disconnectWifi() }
         }
-        connectionRow.addView(connect, LinearLayout.LayoutParams(WRAP_CONTENT, 42).apply { setMargins(0, 0, 6, 0) })
+        connectionRow.addView(connect, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 42).apply { setMargins(0, 0, 6, 0) })
         reset = Button(this).apply {
             text = "СБРОС"
             textSize = 11f
@@ -112,7 +112,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener { resetRace() }
         }
-        connectionRow.addView(reset, LinearLayout.LayoutParams(WRAP_CONTENT, 42))
+        connectionRow.addView(reset, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 42))
         root.addView(connectionRow)
 
         root.addView(TextView(this).apply {
@@ -123,7 +123,7 @@ class MainActivity : Activity() {
             setPadding(0, 2, 0, 4)
         })
         cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(cards, LinearLayout.LayoutParams(MATCH_PARENT, 0, if (landscape) 5f else 6f))
+        root.addView(cards, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, if (landscape) 5f else 6f))
         root.addView(TextView(this).apply {
             text = "ИСТОРИЯ КРУГОВ"
             textSize = 11f
@@ -138,7 +138,7 @@ class MainActivity : Activity() {
             setBackgroundColor(panel)
         }
         val historyScroll = ScrollView(this).apply { addView(history) }
-        root.addView(historyScroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 2f))
+        root.addView(historyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 2f))
     }
 
     private fun connectWifi() {
@@ -267,7 +267,7 @@ class MainActivity : Activity() {
                 row.addView(card, lp)
                 cardViews[p.id] = card
             }
-            cards.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            cards.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
     }
 
