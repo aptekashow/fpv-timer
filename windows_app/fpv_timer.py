@@ -188,12 +188,13 @@ class FPVTimerApp:
             ident.grid(row=1, column=0, sticky="w", padx=16)
             values = ctk.CTkFrame(card, fg_color="transparent")
             values.grid(row=2, column=0, sticky="ew", padx=16, pady=(9, 13))
-            values.grid_columnconfigure((0, 1, 2), weight=1)
+            values.grid_columnconfigure((0, 1, 2, 3), weight=1)
             last = self._metric(values, "ПОСЛЕДНИЙ", "—", 0, "#E8EEF9")
             best = self._metric(values, "ЛУЧШИЙ", "—", 1, "#35D6C5")
             laps = self._metric(values, "КРУГИ", "0", 2, "#E8EEF9")
+            total = self._metric(values, "СУММА", "—", 3, "#E8EEF9")
             self.pilot_cards[pid] = {"frame": card, "name": name, "status": status,
-                                     "last": last, "best": best, "laps": laps, "ident": ident}
+                                     "last": last, "best": best, "laps": laps, "total": total, "ident": ident}
 
         right = ctk.CTkFrame(main, fg_color="transparent")
         right.grid(row=1, column=1, sticky="nsew")
@@ -440,6 +441,7 @@ class FPVTimerApp:
             card["last"].configure(text=fmt_ms(p["last_ms"]))
             card["best"].configure(text=fmt_ms(p["best_ms"]))
             card["laps"].configure(text=str(p["laps"]))
+            card["total"].configure(text=fmt_ms(p["total_ms"]))
             if p["status"] == "В ЗАЕЗДЕ":
                 card["status"].configure(text_color="#55E0B5", fg_color="#12352F")
             elif p["status"] == "СИГНАЛ BLE":
