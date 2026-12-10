@@ -12,6 +12,7 @@ from tkinter import ttk, messagebox, filedialog, simpledialog
 import customtkinter as ctk
 import serial
 import serial.tools.list_ports
+import websocket
 
 APP_NAME = "FPV Timer"
 BAUDRATE = 115200
@@ -63,6 +64,9 @@ class FPVTimerApp:
         self.fullscreen = False
 
         self.serial_port = None
+        self.ws_app = None
+        self.transport_var = tk.StringVar(value="USB")
+        self.host_var = tk.StringVar(value="192.168.4.1")
         self.reader_thread = None
         self.stop_reader = threading.Event()
         self.events = queue.Queue()
@@ -155,7 +159,12 @@ class FPVTimerApp:
 
         toolbar = ctk.CTkFrame(main, fg_color="#101B2D", corner_radius=16)
         toolbar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 16))
-        ctk.CTkLabel(toolbar, text="ПОРТ", text_color="#8EA3C4", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(18, 8), pady=12)
+        ctk.CTkLabel(toolbar, text="СВЯЗЬ", text_color="#8EA3C4", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(14, 6), pady=12)
+        self.transport_combo = ctk.CTkOptionMenu(toolbar, variable=self.transport_var, values=["USB", "Wi-Fi"], width=92, height=36, command=self.on_transport_change)
+        self.transport_combo.pack(side="left", padx=(0, 10), pady=10)
+        self.host_entry = ctk.CTkEntry(toolbar, textvariable=self.host_var, width=130, height=36, placeholder_text="192.168.4.1")
+        self.host_entry.pack(side="left", padx=(0, 10), pady=10)
+        ctk.CTkLabel(toolbar, text="ПОРТ", text_color="#8EA3C4", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(4, 8), pady=12)
         self.port_combo = ctk.CTkComboBox(toolbar, variable=self.port_var, values=[], width=120, height=36,
                                           fg_color="#0B1423", border_color="#263A58", button_color="#263A58")
         self.port_combo.pack(side="left", padx=(0, 8), pady=10)
@@ -287,6 +296,11 @@ class FPVTimerApp:
         val.pack(anchor="w", pady=(2, 0))
         return val
 
+    def on_transport_change(self, value=None):
+        wifi = self.transport_var.get() == "Wi-Fi"
+        self.port_combo.configure(state="disabled" if wifi else "normal")
+        self.host_entry.configure(state="normal" if wifi else "disabled")
+
     def refresh_ports(self):
         ports = [p.device for p in serial.tools.list_ports.comports()]
         self.port_combo.configure(values=ports or ["Нет портов"])
@@ -294,6 +308,24 @@ class FPVTimerApp:
             self.port_var.set(ports[0] if ports else "Нет портов")
 
     def connect(self):
+        if self.transport_var.get() == "Wi-Fi":
+            host = self.host_var.get().strip() or "192.168.4.1"
+            url = f"ws://{host}:81"
+            try:
+                self.stop_reader.clear()
+                self.ws_app = websocket.WebSocketApp(url, on_open=self.ws_on_open, on_message=self.ws_on_message, on_error=self.ws_on_error, on_close=self.ws_on_close)
+                self.reader_thread = threading.Thread(target=self.ws_app.run_forever, kwargs={"ping_interval": 20, "ping_timeout": 10}, daemon=True)
+                self.reader_thread.start()
+                self.connection_text.set(f"ПОДКЛЮЧЕНИЕ WI-FI  •  {host}")
+                self.connection_badge.configure(text_color="#72B7FF", fg_color="#172E4B")
+                self.connect_btn.configure(state="disabled")
+                self.disconnect_btn.configure(state="normal")
+                self.receiver_text.set("ПОДКЛЮЧАЕМСЯ К ПРИЁМНИКУ")
+                self.last_event_text.set(f"WebSocket: {url}")
+            except Exception as exc:
+                self.ws_app = None
+                messagebox.showerror("Ошибка Wi-Fi", str(exc))
+            return
         port_name = self.port_var.get().strip()
         if not port_name or port_name == "Нет портов":
             messagebox.showwarning(APP_NAME, "Выберите доступный COM-порт.")
@@ -313,6 +345,43 @@ class FPVTimerApp:
         except (serial.SerialException, OSError) as exc:
             self.serial_port = None
             messagebox.showerror("Ошибка подключения", str(exc))
+
+    def ws_on_open(self, ws):
+        self.events.put({"type": "transport", "message": "Wi-Fi WebSocket подключён"})
+        try:
+            ws.send("STATUS")
+        except Exception:
+            pass
+
+    def ws_on_message(self, ws, message):
+        for part in str(message).splitlines():
+            line = part.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+                if isinstance(event, dict):
+                    event["_received"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                    self.events.put(event)
+            except json.JSONDecodeError:
+                self.events.put({"type": "text", "message": line})
+
+    def ws_on_error(self, ws, error):
+        self.events.put({"type": "transport_error", "message": str(error)})
+
+    def ws_on_close(self, ws, status_code, message):
+        if not self.stop_reader.is_set():
+            self.events.put({"type": "transport_closed", "message": str(message or status_code or "Соединение закрыто")})
+
+    def send_command(self, command):
+        if self.transport_var.get() == "Wi-Fi":
+            if self.ws_app is None or self.ws_app.sock is None or not self.ws_app.sock.connected:
+                raise OSError("Нет подключения WebSocket")
+            self.ws_app.send(command)
+        else:
+            if self.serial_port is None or not self.serial_port.is_open:
+                raise OSError("Нет подключения USB")
+            self.serial_port.write((command + "\\n").encode("utf-8"))
 
     def reader_loop(self):
         while not self.stop_reader.is_set():
@@ -443,6 +512,15 @@ class FPVTimerApp:
                 self.update_best_lap(is_best)
         elif kind == "error":
             self.last_event_text.set(f"ОШИБКА ПРИЁМНИКА: {event.get('message', '')}")
+        elif kind == "transport":
+            self.connection_text.set("ПОДКЛЮЧЕНО  •  WI-FI")
+            self.connection_badge.configure(text_color="#55E0B5", fg_color="#12352F")
+            self.receiver_text.set("ПРИЁМНИК НА СВЯЗИ ПО WI-FI")
+            self.last_event_text.set(event.get("message", "Wi-Fi подключён"))
+        elif kind in ("transport_error", "transport_closed"):
+            self.connection_text.set("ОШИБКА WI-FI / НЕТ СВЯЗИ")
+            self.connection_badge.configure(text_color="#FFB86B", fg_color="#302315")
+            self.last_event_text.set(event.get("message", "Соединение потеряно"))
         elif kind == "reader_error":
             self.disconnect()
             messagebox.showerror("Ошибка Serial", event.get("message", "Ошибка чтения порта"))
@@ -555,13 +633,14 @@ class FPVTimerApp:
                       hover_color="#0A9C8F", command=save).pack(fill="x", padx=20, pady=20)
 
     def reset_race(self):
-        if self.serial_port is None or not self.serial_port.is_open:
+        connected = (self.ws_app is not None and self.ws_app.sock is not None and self.ws_app.sock.connected) if self.transport_var.get() == "Wi-Fi" else (self.serial_port is not None and self.serial_port.is_open)
+        if not connected:
             messagebox.showwarning(APP_NAME, "Сначала подключитесь к приёмнику.")
             return
         if not messagebox.askyesno("Сброс заезда", "Очистить результаты всех шести пилотов и отправить RESET приёмнику?"):
             return
         try:
-            self.serial_port.write(b"RESET\n")
+            self.send_command("RESET")
             for pid, old in list(self.pilots.items()):
                 self.pilots[pid] = self.new_pilot(pid, old["name"], old["enabled"])
             self.rows.clear()
@@ -607,6 +686,13 @@ class FPVTimerApp:
 
     def disconnect(self):
         self.stop_reader.set()
+        ws = self.ws_app
+        self.ws_app = None
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
         port = self.serial_port
         self.serial_port = None
         if port is not None:
