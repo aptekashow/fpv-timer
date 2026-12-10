@@ -1,6 +1,7 @@
 import csv
 import json
 import queue
+import sys
 import threading
 import time
 from datetime import datetime
@@ -17,6 +18,12 @@ BAUDRATE = 115200
 PILOT_COUNT = 6
 DATA_DIR = Path.home() / "AppData" / "Roaming" / "FPVTimer"
 SETTINGS_FILE = DATA_DIR / "pilots.json"
+
+
+def resource_path(name):
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / name
+
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -43,6 +50,12 @@ class FPVTimerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("FPV TIMER  |  RACE CONTROL")
+        icon_path = resource_path("fpv_timer_icon.ico")
+        if icon_path.exists():
+            try:
+                self.root.iconbitmap(str(icon_path))
+            except tk.TclError:
+                pass
         self.root.geometry("1440x900")
         self.root.minsize(1120, 720)
         self.root.configure(fg_color="#080D18")
@@ -98,6 +111,7 @@ class FPVTimerApp:
             "id": pid, "name": name, "enabled": enabled, "status": "ОЖИДАНИЕ",
             "laps": 0, "last_ms": None, "best_ms": None, "total_ms": None,
             "rssi": None, "last_seen": None, "flash": 0, "started": False,
+            "last_crossing_monotonic": None,
         }
 
     def _setup_styles(self):
@@ -375,18 +389,36 @@ class FPVTimerApp:
                 p["laps"] = 0
                 p["last_ms"] = None
                 p["total_ms"] = 0
+                p["last_crossing_monotonic"] = time.monotonic()
                 self.race_text.set("ЗАЕЗД ИДЁТ")
                 self.last_event_text.set(f"СТАРТ  •  {p['name']} ({pid})")
             elif kind == "lap":
-                lap_no = safe_int(event.get("lap"), p["laps"] + 1)
+                # First crossing is the race start, never a completed lap.
+                # This also supports firmware that reports every crossing as "lap"
+                # instead of sending a separate "start" event.
+                if not p["started"]:
+                    p["started"] = True
+                    p["laps"] = 0
+                    p["last_ms"] = None
+                    p["total_ms"] = 0
+                    p["last_crossing_monotonic"] = time.monotonic()
+                    p["status"] = "В ЗАЕЗДЕ"
+                    self.race_text.set("ЗАЕЗД ИДЁТ")
+                    self.last_event_text.set(f"СТАРТ  •  {p['name']} ({pid}) — первый пролёт")
+                    self.update_pilot_cards()
+                    self.update_ranking()
+                    return
+                # Second crossing = lap 1; later crossings complete subsequent laps.
+                lap_no = p["laps"] + 1
                 lap_ms = safe_int(event.get("lap_time_ms"), -1)
                 total_ms = safe_int(event.get("total_time_ms"), -1)
                 if lap_ms < 0:
                     self.last_event_text.set(f"Пропущено событие круга без lap_time_ms: {pid}")
                     return
-                p["laps"] = max(p["laps"], lap_no)
+                p["laps"] = lap_no
                 p["last_ms"] = lap_ms
                 p["total_ms"] = total_ms if total_ms >= 0 else p["total_ms"]
+                p["last_crossing_monotonic"] = time.monotonic()
                 p["started"] = True
                 p["status"] = "В ЗАЕЗДЕ"
                 is_best = p["best_ms"] is None or lap_ms < p["best_ms"]
@@ -441,7 +473,10 @@ class FPVTimerApp:
             card["last"].configure(text=fmt_ms(p["last_ms"]))
             card["best"].configure(text=fmt_ms(p["best_ms"]))
             card["laps"].configure(text=str(p["laps"]))
-            card["total"].configure(text=fmt_ms(p["total_ms"]))
+            live_total = p["total_ms"]
+            if p["started"] and p["last_crossing_monotonic"] is not None:
+                live_total = safe_int(live_total) + int((time.monotonic() - p["last_crossing_monotonic"]) * 1000)
+            card["total"].configure(text=fmt_ms(live_total))
             if p["status"] == "В ЗАЕЗДЕ":
                 card["status"].configure(text_color="#55E0B5", fg_color="#12352F")
             elif p["status"] == "СИГНАЛ BLE":
