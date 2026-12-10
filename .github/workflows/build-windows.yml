@@ -29,7 +29,7 @@ jobs:
 
       - name: Build application
         run: |
-          pyinstaller --noconfirm --clean --windowed --name FPVTimer --collect-all customtkinter windows_app/fpv_timer.py
+          pyinstaller --noconfirm --clean --windowed --name FPVTimer --icon windows_app/fpv_timer_icon.ico --add-data "windows_app/fpv_timer_icon.ico;." --collect-all customtkinter windows_app/fpv_timer.py
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
