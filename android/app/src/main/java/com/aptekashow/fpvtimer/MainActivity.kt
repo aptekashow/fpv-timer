@@ -88,7 +88,7 @@ class MainActivity : Activity() {
         connectionRow.addView(connect)
         reset = Button(this).apply {
             text = "СБРОС"
-            setOnClickListener { sendCommand("RESET") }
+            setOnClickListener { resetRace() }
         }
         connectionRow.addView(reset)
         root.addView(connectionRow)
