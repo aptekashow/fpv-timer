@@ -50,81 +50,95 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 14, 18, 12)
+            setPadding(10, 6, 10, 6)
             setBackgroundColor(bg)
         }
         setContentView(root)
 
-        val title = TextView(this).apply {
-            text = "FPV TIMER  •  RACE CONTROL"
-            textSize = 25f
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "FPV TIMER"
+            textSize = 19f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        status = TextView(this).apply {
+            text = "ОЖИДАНИЕ ПРИЁМНИКА"
+            textSize = 11f
+            setTextColor(accent)
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            maxLines = 1
         }
-        root.addView(title)
+        header.addView(status)
+        root.addView(header)
 
         val connectionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 12, 0, 12)
+            setPadding(0, 5, 0, 5)
         }
         host = EditText(this).apply {
             setText("192.168.4.1")
             setSingleLine(true)
-            textSize = 15f
+            textSize = 13f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
-            setHint("IP приёмника")
+            setHint("IP")
             setBackgroundColor(panel)
-            setPadding(12, 4, 12, 4)
+            setPadding(9, 0, 9, 0)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
-        connectionRow.addView(host, LinearLayout.LayoutParams(0, 48, 1f))
+        connectionRow.addView(host, LinearLayout.LayoutParams(0, 42, 1f).apply { setMargins(0, 0, 6, 0) })
         connect = Button(this).apply {
-            text = "ПОДКЛЮЧИТЬ"
+            text = "Wi-Fi"
+            textSize = 11f
+            minWidth = 0
+            setPadding(8, 0, 8, 0)
+            isAllCaps = false
             setOnClickListener { if (socket == null) connectWifi() else disconnectWifi() }
         }
-        connectionRow.addView(connect)
+        connectionRow.addView(connect, LinearLayout.LayoutParams(WRAP_CONTENT, 42).apply { setMargins(0, 0, 6, 0) })
         reset = Button(this).apply {
             text = "СБРОС"
+            textSize = 11f
+            minWidth = 0
+            setPadding(7, 0, 7, 0)
+            isAllCaps = false
             setOnClickListener { resetRace() }
         }
-        connectionRow.addView(reset)
+        connectionRow.addView(reset, LinearLayout.LayoutParams(WRAP_CONTENT, 42))
         root.addView(connectionRow)
 
-        status = TextView(this).apply {
-            text = "ОЖИДАНИЕ ПРИЁМНИКА"
-            textSize = 14f
-            setTextColor(accent)
-            setPadding(0, 2, 0, 12)
-        }
-        root.addView(status)
-
-        val content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        cards = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        content.addView(cards, LinearLayout.LayoutParams(0, 0, 3f).apply { height = LinearLayout.LayoutParams.MATCH_PARENT })
-        val historyPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(12, 0, 0, 0)
-        }
-        historyPanel.addView(TextView(this).apply {
-            text = "ИСТОРИЯ КРУГОВ"
-            textSize = 16f
+        root.addView(TextView(this).apply {
+            text = "ПИЛОТЫ"
+            textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            setTextColor(accent)
+            setPadding(0, 2, 0, 4)
+        })
+        cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(cards, LinearLayout.LayoutParams(MATCH_PARENT, 0, if (landscape) 5f else 6f))
+        root.addView(TextView(this).apply {
+            text = "ИСТОРИЯ КРУГОВ"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(accent)
+            setPadding(0, 4, 0, 3)
         })
         history = TextView(this).apply {
-            textSize = 13f
+            textSize = 11f
             setTextColor(Color.LTGRAY)
-            setPadding(8, 10, 8, 8)
+            setPadding(7, 5, 7, 5)
+            setBackgroundColor(panel)
         }
-        historyPanel.addView(ScrollView(this).apply { addView(history) },
-            LinearLayout.LayoutParams(0, 0, 1f).apply { width = LinearLayout.LayoutParams.MATCH_PARENT })
-        content.addView(historyPanel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 2f))
-        root.addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val historyScroll = ScrollView(this).apply { addView(history) }
+        root.addView(historyScroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 2f))
     }
 
     private fun connectWifi() {
@@ -233,19 +247,27 @@ class MainActivity : Activity() {
 
     private fun renderPilots() {
         cards.removeAllViews()
-        pilots.values.forEach { p ->
-            val text = TextView(this).apply {
-                val last = p.lastMs?.let { formatMs(it) } ?: "—"
-                val best = p.bestMs?.let { formatMs(it) } ?: "—"
-                text = "${p.name}   ${p.id}\nКруги: ${p.laps}     Последний: $last     Лучший: $best"
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                setBackgroundColor(panel)
-                setPadding(14, 12, 14, 12)
+        val columns = if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 3 else 2
+        pilots.values.toList().chunked(columns).forEach { rowPilots ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowPilots.forEachIndexed { index, p ->
+                val last = p.lastMs?.let { formatMs(it) } ?: "--:--.---"
+                val best = p.bestMs?.let { formatMs(it) } ?: "--:--.---"
+                val card = TextView(this).apply {
+                    text = "\${p.name}  •  \${p.id}\nКРУГИ  \${p.laps}\nПосл. $last\nЛуч.  $best"
+                    textSize = 11f
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(panel)
+                    setPadding(8, 4, 5, 4)
+                    gravity = Gravity.CENTER_VERTICAL
+                    maxLines = 4
+                }
+                val lp = LinearLayout.LayoutParams(0, 0, 1f)
+                lp.setMargins(if (index == 0) 0 else 4, 0, if (index == rowPilots.lastIndex) 0 else 4, 6)
+                row.addView(card, lp)
+                cardViews[p.id] = card
             }
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-            lp.setMargins(0, 0, 0, 8)
-            cards.addView(text, lp)
+            cards.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
     }
 
