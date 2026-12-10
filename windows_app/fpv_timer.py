@@ -2,15 +2,24 @@ import csv
 import json
 import queue
 import threading
+import time
 from datetime import datetime
+from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 
+import customtkinter as ctk
 import serial
 import serial.tools.list_ports
 
-
+APP_NAME = "FPV Timer"
 BAUDRATE = 115200
+PILOT_COUNT = 6
+DATA_DIR = Path.home() / "AppData" / "Roaming" / "FPVTimer"
+SETTINGS_FILE = DATA_DIR / "pilots.json"
+
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
 
 
 def fmt_ms(value):
@@ -23,122 +32,269 @@ def fmt_ms(value):
     return f"{minutes:02d}:{seconds:02d}.{millis:03d}"
 
 
+def safe_int(value, default=0):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 class FPVTimerApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("FPV Timer — хронометраж")
-        self.root.geometry("980x650")
-        self.root.minsize(820, 540)
+        self.root.title("FPV TIMER  |  RACE CONTROL")
+        self.root.geometry("1440x900")
+        self.root.minsize(1120, 720)
+        self.root.configure(fg_color="#080D18")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.fullscreen = False
 
         self.serial_port = None
         self.reader_thread = None
         self.stop_reader = threading.Event()
         self.events = queue.Queue()
         self.rows = []
-        self.pilot = "—"
-        self.race_started = False
+        self.selected_pilot = "FPV-0001"
+        self.pilots = {}
+        self.load_settings()
 
         self.port_var = tk.StringVar()
-        self.connection_var = tk.StringVar(value="Отключено")
-        self.receiver_var = tk.StringVar(value="Ожидание")
-        self.pilot_var = tk.StringVar(value="—")
-        self.rssi_var = tk.StringVar(value="—")
-        self.ble_var = tk.StringVar(value="—")
-        self.race_var = tk.StringVar(value="Не начат")
-        self.laps_var = tk.StringVar(value="0")
-        self.total_var = tk.StringVar(value="—")
-        self.last_event_var = tk.StringVar(value="Нет событий")
+        self.connection_text = tk.StringVar(value="ПРИЁМНИК НЕ ПОДКЛЮЧЁН")
+        self.receiver_text = tk.StringVar(value="ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ")
+        self.race_text = tk.StringVar(value="ГОТОВ К ЗАЕЗДУ")
+        self.last_event_text = tk.StringVar(value="Подключите приёмник и включите транспондеры")
+        self.clock_text = tk.StringVar(value="00:00:00")
 
+        self._setup_styles()
         self._build_ui()
         self.refresh_ports()
         self.root.after(100, self.process_events)
-        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.root.after(250, self.animate)
+        self.root.bind("<F11>", self.toggle_fullscreen)
+        self.root.bind("<Escape>", self.leave_fullscreen)
+        self.root.bind("<Control-e>", lambda _e: self.export_csv())
+
+    def load_settings(self):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        saved = {}
+        try:
+            if SETTINGS_FILE.exists():
+                saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            saved = {}
+        for i in range(1, PILOT_COUNT + 1):
+            pid = f"FPV-{i:04d}"
+            item = saved.get(pid, {})
+            self.pilots[pid] = self.new_pilot(pid, item.get("name", f"Пилот {i}"), item.get("enabled", True))
+
+    def save_settings(self):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        data = {pid: {"name": p["name"], "enabled": p["enabled"]} for pid, p in self.pilots.items()}
+        SETTINGS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    @staticmethod
+    def new_pilot(pid, name, enabled=True):
+        return {
+            "id": pid, "name": name, "enabled": enabled, "status": "ОЖИДАНИЕ",
+            "laps": 0, "last_ms": None, "best_ms": None, "total_ms": None,
+            "rssi": None, "last_seen": None, "flash": 0, "started": False,
+        }
+
+    def _setup_styles(self):
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("Treeview", background="#111A2B", foreground="#E8EEF9",
+                        fieldbackground="#111A2B", rowheight=34, borderwidth=0,
+                        font=("Segoe UI", 11))
+        style.configure("Treeview.Heading", background="#1A2940", foreground="#AFC4E8",
+                        relief="flat", font=("Segoe UI", 10, "bold"))
+        style.map("Treeview", background=[("selected", "#214D7C")],
+                  foreground=[("selected", "#FFFFFF")])
 
     def _build_ui(self):
-        outer = ttk.Frame(self.root, padding=12)
-        outer.pack(fill="both", expand=True)
+        self.root.grid_columnconfigure(0, weight=1)
+        self.root.grid_rowconfigure(1, weight=1)
 
-        connection = ttk.LabelFrame(outer, text="Подключение", padding=10)
-        connection.pack(fill="x")
-        ttk.Label(connection, text="COM-порт:").pack(side="left")
-        self.port_combo = ttk.Combobox(connection, textvariable=self.port_var, width=16, state="readonly")
-        self.port_combo.pack(side="left", padx=(6, 8))
-        ttk.Button(connection, text="Обновить", command=self.refresh_ports).pack(side="left")
-        self.connect_btn = ttk.Button(connection, text="Подключить", command=self.connect)
-        self.connect_btn.pack(side="left", padx=(14, 5))
-        self.disconnect_btn = ttk.Button(connection, text="Отключить", command=self.disconnect, state="disabled")
-        self.disconnect_btn.pack(side="left")
-        ttk.Label(connection, textvariable=self.connection_var).pack(side="right")
+        header = ctk.CTkFrame(self.root, fg_color="#0D1525", corner_radius=0, height=82)
+        header.grid(row=0, column=0, sticky="ew")
+        header.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(header, text="FPV", font=("Segoe UI Black", 30), text_color="#35D6C5").grid(row=0, column=0, padx=(26, 4), pady=16)
+        ctk.CTkLabel(header, text="TIMER", font=("Segoe UI Black", 30), text_color="#F4F7FC").grid(row=0, column=0, padx=(88, 0), pady=16, sticky="w")
+        ctk.CTkLabel(header, text="RACE CONTROL  /  BLE LAP TIMING", font=("Segoe UI", 12, "bold"),
+                     text_color="#7186A8").grid(row=0, column=1, padx=28, sticky="w")
+        self.connection_badge = ctk.CTkLabel(header, textvariable=self.connection_text,
+                     font=("Segoe UI", 11, "bold"), text_color="#FFB86B",
+                     fg_color="#302315", corner_radius=14, padx=16, pady=9)
+        self.connection_badge.grid(row=0, column=2, padx=10)
+        ctk.CTkButton(header, text="⛶  ПОЛНЫЙ ЭКРАН", width=170, height=38,
+                      fg_color="#1A2940", hover_color="#263B5A",
+                      command=self.toggle_fullscreen).grid(row=0, column=3, padx=(8, 24))
 
-        stats = ttk.LabelFrame(outer, text="Состояние приёмника", padding=10)
-        stats.pack(fill="x", pady=10)
-        fields = [
-            ("Приёмник", self.receiver_var),
-            ("Пилот", self.pilot_var),
-            ("RSSI", self.rssi_var),
-            ("BLE", self.ble_var),
-        ]
-        for i, (label, variable) in enumerate(fields):
-            cell = ttk.Frame(stats)
-            cell.grid(row=0, column=i, sticky="w", padx=(0, 30))
-            ttk.Label(cell, text=label).pack(anchor="w")
-            ttk.Label(cell, textvariable=variable, font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        main = ctk.CTkFrame(self.root, fg_color="transparent")
+        main.grid(row=1, column=0, sticky="nsew", padx=22, pady=(16, 20))
+        main.grid_columnconfigure(0, weight=3)
+        main.grid_columnconfigure(1, weight=2)
+        main.grid_rowconfigure(1, weight=1)
 
-        race = ttk.LabelFrame(outer, text="Заезд", padding=10)
-        race.pack(fill="x")
-        for i, (label, variable) in enumerate([
-            ("Статус", self.race_var), ("Кругов", self.laps_var), ("Общее время", self.total_var)
-        ]):
-            cell = ttk.Frame(race)
-            cell.grid(row=0, column=i, sticky="w", padx=(0, 45))
-            ttk.Label(cell, text=label).pack(anchor="w")
-            ttk.Label(cell, textvariable=variable, font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        ttk.Button(race, text="Сбросить заезд", command=self.reset_race).grid(row=0, column=3, padx=10)
+        toolbar = ctk.CTkFrame(main, fg_color="#101B2D", corner_radius=16)
+        toolbar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 16))
+        ctk.CTkLabel(toolbar, text="ПОРТ", text_color="#8EA3C4", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(18, 8), pady=12)
+        self.port_combo = ctk.CTkComboBox(toolbar, variable=self.port_var, values=[], width=120, height=36,
+                                          fg_color="#0B1423", border_color="#263A58", button_color="#263A58")
+        self.port_combo.pack(side="left", padx=(0, 8), pady=10)
+        ctk.CTkButton(toolbar, text="↻", width=38, height=36, fg_color="#1D2D45",
+                      hover_color="#2B4263", command=self.refresh_ports).pack(side="left", padx=(0, 12))
+        self.connect_btn = ctk.CTkButton(toolbar, text="ПОДКЛЮЧИТЬ", width=140, height=36,
+                      fg_color="#087F75", hover_color="#0A9C8F", command=self.connect)
+        self.connect_btn.pack(side="left", padx=4, pady=10)
+        self.disconnect_btn = ctk.CTkButton(toolbar, text="ОТКЛЮЧИТЬ", width=120, height=36,
+                      fg_color="#29364B", hover_color="#3A4C68", command=self.disconnect, state="disabled")
+        self.disconnect_btn.pack(side="left", padx=4, pady=10)
+        ctk.CTkButton(toolbar, text="ИМЕНА ПИЛОТОВ", width=150, height=36, fg_color="#29364B",
+                      hover_color="#3A4C68", command=self.edit_pilots).pack(side="left", padx=(16, 4), pady=10)
+        ctk.CTkButton(toolbar, text="СБРОС ЗАЕЗДА", width=135, height=36, fg_color="#7D3545",
+                      hover_color="#A64258", command=self.reset_race).pack(side="left", padx=4, pady=10)
+        ctk.CTkButton(toolbar, text="ЭКСПОРТ CSV", width=120, height=36, fg_color="#29364B",
+                      hover_color="#3A4C68", command=self.export_csv).pack(side="right", padx=14, pady=10)
 
-        laps = ttk.LabelFrame(outer, text="Круги", padding=8)
-        laps.pack(fill="both", expand=True, pady=10)
-        columns = ("lap", "lap_time", "total_time", "rssi", "received")
-        self.table = ttk.Treeview(laps, columns=columns, show="headings", height=12)
-        headings = {
-            "lap": ("№", 55), "lap_time": ("Время круга", 140),
-            "total_time": ("Общее время", 140), "rssi": ("RSSI", 80),
-            "received": ("Получено на ПК", 190)
-        }
-        for key, (title, width) in headings.items():
-            self.table.heading(key, text=title)
+        left = ctk.CTkFrame(main, fg_color="transparent")
+        left.grid(row=1, column=0, sticky="nsew", padx=(0, 14))
+        left.grid_columnconfigure((0, 1), weight=1)
+        left.grid_rowconfigure((1, 2, 3), weight=1)
+        ctk.CTkLabel(left, text="УЧАСТНИКИ  /  LIVE TIMING", font=("Segoe UI", 13, "bold"),
+                     text_color="#8EA3C4").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+
+        self.pilot_cards = {}
+        for index, pid in enumerate(self.pilots):
+            card = ctk.CTkFrame(left, fg_color="#111D30", corner_radius=16,
+                                border_width=1, border_color="#1D2D45")
+            r, c = divmod(index, 2)
+            card.grid(row=r + 1, column=c, sticky="nsew", padx=(0, 8) if c == 0 else (8, 0),
+                      pady=(0, 12))
+            card.grid_columnconfigure(0, weight=1)
+            top = ctk.CTkFrame(card, fg_color="transparent")
+            top.grid(row=0, column=0, sticky="ew", padx=16, pady=(13, 2))
+            top.grid_columnconfigure(0, weight=1)
+            name = ctk.CTkLabel(top, text=self.pilots[pid]["name"], font=("Segoe UI", 17, "bold"),
+                                text_color="#F0F5FF")
+            name.grid(row=0, column=0, sticky="w")
+            status = ctk.CTkLabel(top, text="ОЖИДАНИЕ", font=("Segoe UI", 9, "bold"),
+                                  text_color="#9AAAC3", fg_color="#25344A", corner_radius=9, padx=10, pady=5)
+            status.grid(row=0, column=1, sticky="e")
+            ident = ctk.CTkLabel(card, text=pid, font=("Consolas", 10), text_color="#637A9D")
+            ident.grid(row=1, column=0, sticky="w", padx=16)
+            values = ctk.CTkFrame(card, fg_color="transparent")
+            values.grid(row=2, column=0, sticky="ew", padx=16, pady=(9, 13))
+            values.grid_columnconfigure((0, 1, 2), weight=1)
+            last = self._metric(values, "ПОСЛЕДНИЙ", "—", 0, "#E8EEF9")
+            best = self._metric(values, "ЛУЧШИЙ", "—", 1, "#35D6C5")
+            laps = self._metric(values, "КРУГИ", "0", 2, "#E8EEF9")
+            self.pilot_cards[pid] = {"frame": card, "name": name, "status": status,
+                                     "last": last, "best": best, "laps": laps, "ident": ident}
+
+        right = ctk.CTkFrame(main, fg_color="transparent")
+        right.grid(row=1, column=1, sticky="nsew")
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(2, weight=1)
+
+        hero = ctk.CTkFrame(right, fg_color="#101B2D", corner_radius=18)
+        hero.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        ctk.CTkLabel(hero, text="ЛУЧШИЙ КРУГ ЗАЕЗДА", font=("Segoe UI", 11, "bold"),
+                     text_color="#8EA3C4").pack(anchor="w", padx=20, pady=(17, 2))
+        self.best_name = ctk.CTkLabel(hero, text="ОЖИДАЕМ РЕЗУЛЬТАТЫ", font=("Segoe UI", 18, "bold"),
+                                     text_color="#F0F5FF")
+        self.best_name.pack(anchor="w", padx=20, pady=(5, 0))
+        self.best_time = ctk.CTkLabel(hero, text="—:—.———", font=("Segoe UI Black", 42),
+                                     text_color="#35D6C5")
+        self.best_time.pack(anchor="w", padx=18, pady=(0, 4))
+        self.best_sub = ctk.CTkLabel(hero, text="РЕКОРД НЕ УСТАНОВЛЕН", font=("Segoe UI", 10, "bold"),
+                                    text_color="#7186A8")
+        self.best_sub.pack(anchor="w", padx=20, pady=(0, 17))
+
+        race_panel = ctk.CTkFrame(right, fg_color="#101B2D", corner_radius=18)
+        race_panel.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        ctk.CTkLabel(race_panel, text="СОСТОЯНИЕ ЗАЕЗДА", font=("Segoe UI", 10, "bold"),
+                     text_color="#8EA3C4").pack(anchor="w", padx=18, pady=(14, 4))
+        ctk.CTkLabel(race_panel, textvariable=self.race_text, font=("Segoe UI", 19, "bold"),
+                     text_color="#F0F5FF").pack(anchor="w", padx=18, pady=(0, 4))
+        ctk.CTkLabel(race_panel, textvariable=self.receiver_text, font=("Segoe UI", 10),
+                     text_color="#7D91B2").pack(anchor="w", padx=18, pady=(0, 14))
+
+        ranking = ctk.CTkFrame(right, fg_color="#101B2D", corner_radius=18)
+        ranking.grid(row=2, column=0, sticky="nsew", pady=(0, 14))
+        ranking.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(ranking, text="РЕЙТИНГ ЛУЧШИХ КРУГОВ", font=("Segoe UI", 11, "bold"),
+                     text_color="#8EA3C4").pack(anchor="w", padx=18, pady=(15, 8))
+        self.ranking_labels = []
+        for _ in range(PILOT_COUNT):
+            line = ctk.CTkFrame(ranking, fg_color="#152238", corner_radius=10)
+            line.pack(fill="x", padx=12, pady=4)
+            rank = ctk.CTkLabel(line, text="—", width=28, font=("Segoe UI", 13, "bold"), text_color="#8EA3C4")
+            rank.pack(side="left", padx=(8, 2), pady=8)
+            pilot = ctk.CTkLabel(line, text="Свободный слот", font=("Segoe UI", 11, "bold"), text_color="#DCE6F6")
+            pilot.pack(side="left", padx=6)
+            lap = ctk.CTkLabel(line, text="—", font=("Consolas", 12, "bold"), text_color="#35D6C5")
+            lap.pack(side="right", padx=12)
+            self.ranking_labels.append((line, rank, pilot, lap))
+
+        footer = ctk.CTkFrame(right, fg_color="#0D1525", corner_radius=12)
+        footer.grid(row=3, column=0, sticky="ew")
+        ctk.CTkLabel(footer, text="СОБЫТИЕ", font=("Segoe UI", 9, "bold"), text_color="#637A9D").pack(anchor="w", padx=14, pady=(8, 0))
+        ctk.CTkLabel(footer, textvariable=self.last_event_text, font=("Segoe UI", 10),
+                     text_color="#B8C7DE", wraplength=450, justify="left").pack(anchor="w", padx=14, pady=(2, 9))
+
+        history = ctk.CTkFrame(main, fg_color="#101B2D", corner_radius=16)
+        history.grid(row=2, column=0, columnspan=2, sticky="nsew", pady=(2, 0))
+        history.grid_columnconfigure(0, weight=1)
+        history.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(history, text="ИСТОРИЯ КРУГОВ", font=("Segoe UI", 11, "bold"),
+                     text_color="#8EA3C4").grid(row=0, column=0, sticky="w", padx=16, pady=(10, 5))
+        columns = ("pilot", "lap", "lap_time", "total", "rssi", "received")
+        self.table = ttk.Treeview(history, columns=columns, show="headings", height=5)
+        headings = [("pilot", "ПИЛОТ", 190), ("lap", "КРУГ", 70), ("lap_time", "ВРЕМЯ КРУГА", 150),
+                    ("total", "ОБЩЕЕ ВРЕМЯ", 150), ("rssi", "RSSI", 80), ("received", "ВРЕМЯ СОБЫТИЯ", 210)]
+        for key, label, width in headings:
+            self.table.heading(key, text=label)
             self.table.column(key, width=width, anchor="center")
-        scrollbar = ttk.Scrollbar(laps, orient="vertical", command=self.table.yview)
-        self.table.configure(yscrollcommand=scrollbar.set)
-        self.table.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
+        self.table.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
 
-        bottom = ttk.Frame(outer)
-        bottom.pack(fill="x")
-        ttk.Button(bottom, text="Экспорт CSV", command=self.export_csv).pack(side="left")
-        ttk.Label(bottom, textvariable=self.last_event_var).pack(side="right")
+        self.update_pilot_cards()
+        self.update_ranking()
+
+    def _metric(self, parent, label, value, column, color):
+        box = ctk.CTkFrame(parent, fg_color="transparent")
+        box.grid(row=0, column=column, sticky="w")
+        ctk.CTkLabel(box, text=label, font=("Segoe UI", 9, "bold"), text_color="#7186A8").pack(anchor="w")
+        val = ctk.CTkLabel(box, text=value, font=("Segoe UI", 18, "bold"), text_color=color)
+        val.pack(anchor="w", pady=(2, 0))
+        return val
 
     def refresh_ports(self):
         ports = [p.device for p in serial.tools.list_ports.comports()]
-        self.port_combo["values"] = ports
+        self.port_combo.configure(values=ports or ["Нет портов"])
         if self.port_var.get() not in ports:
-            self.port_var.set(ports[0] if ports else "")
-        if not ports:
-            self.connection_var.set("COM-порты не найдены")
+            self.port_var.set(ports[0] if ports else "Нет портов")
 
     def connect(self):
         port_name = self.port_var.get().strip()
-        if not port_name:
-            messagebox.showwarning("FPV Timer", "Выберите COM-порт.")
+        if not port_name or port_name == "Нет портов":
+            messagebox.showwarning(APP_NAME, "Выберите доступный COM-порт.")
             return
         try:
             self.serial_port = serial.Serial(port_name, BAUDRATE, timeout=0.5, write_timeout=1)
             self.stop_reader.clear()
-            self.connection_var.set(f"Подключено: {port_name}")
-            self.connect_btn.configure(state="disabled")
-            self.disconnect_btn.configure(state="normal")
             self.serial_port.write(b"STATUS\n")
             self.reader_thread = threading.Thread(target=self.reader_loop, daemon=True)
             self.reader_thread.start()
+            self.connection_text.set(f"ПОДКЛЮЧЕНО  •  {port_name}")
+            self.connection_badge.configure(text_color="#55E0B5", fg_color="#12352F")
+            self.connect_btn.configure(state="disabled")
+            self.disconnect_btn.configure(state="normal")
+            self.receiver_text.set("ПРИЁМНИК НА СВЯЗИ")
+            self.last_event_text.set(f"Подключено к {port_name}, скорость 115200")
         except (serial.SerialException, OSError) as exc:
             self.serial_port = None
             messagebox.showerror("Ошибка подключения", str(exc))
@@ -146,9 +302,10 @@ class FPVTimerApp:
     def reader_loop(self):
         while not self.stop_reader.is_set():
             try:
-                if self.serial_port is None:
+                port = self.serial_port
+                if port is None:
                     break
-                raw = self.serial_port.readline()
+                raw = port.readline()
                 if not raw:
                     continue
                 line = raw.decode("utf-8", errors="replace").strip()
@@ -169,84 +326,214 @@ class FPVTimerApp:
     def process_events(self):
         try:
             while True:
-                event = self.events.get_nowait()
-                self.handle_event(event)
+                self.handle_event(self.events.get_nowait())
         except queue.Empty:
             pass
         self.root.after(100, self.process_events)
+
+    def resolve_pilot(self, event):
+        pid = str(event.get("pilot") or event.get("pilot_id") or self.selected_pilot).strip()
+        if pid not in self.pilots:
+            # Keep unknown IDs visible by assigning a free slot; never overwrite an active pilot.
+            free = next((key for key, p in self.pilots.items() if not p["started"] and p["laps"] == 0 and p["status"] == "ОЖИДАНИЕ"), None)
+            if free is not None:
+                old = self.pilots.pop(free)
+                self.pilots[pid] = self.new_pilot(pid, old["name"], old["enabled"])
+                self.pilot_cards[pid] = self.pilot_cards.pop(free)
+                self.pilot_cards[pid]["ident"].configure(text=pid)
+                self.pilot_cards[pid]["name"].configure(text=old["name"])
+            else:
+                return None
+        return pid
 
     def handle_event(self, event):
         kind = event.get("type", "")
         received = event.get("_received", datetime.now().astimezone().isoformat(timespec="seconds"))
         if kind == "boot":
-            self.receiver_var.set("Готов")
-            self.pilot = event.get("pilot", self.pilot)
-            self.pilot_var.set(self.pilot)
-            self.last_event_var.set("Приёмник запущен")
-        elif kind in ("status", "telemetry"):
-            self.pilot = event.get("pilot", self.pilot)
-            self.pilot_var.set(self.pilot)
+            self.receiver_text.set(f"ПРИЁМНИК ГОТОВ  •  {event.get('firmware', '')}")
+            self.last_event_text.set("ESP32-S3 перезапущен")
+            return
+        if kind in ("status", "telemetry", "start", "lap"):
+            pid = self.resolve_pilot(event)
+            if pid is None:
+                self.last_event_text.set(f"Неизвестный пилот: {event.get('pilot', '—')} — нет свободного слота")
+                return
+            p = self.pilots[pid]
+            p["last_seen"] = time.time()
             rssi = event.get("filtered_rssi", event.get("rssi", event.get("raw_rssi")))
-            self.rssi_var.set(str(rssi) if rssi is not None else "—")
-            state = event.get("state")
-            if state:
-                self.ble_var.set(str(state))
-            self.receiver_var.set("На связи")
-            if kind == "status":
-                self.last_event_var.set("Статус обновлён")
-        elif kind == "start":
-            self.race_started = True
-            self.race_var.set("Старт дан")
-            self.pilot = event.get("pilot", self.pilot)
-            self.pilot_var.set(self.pilot)
-            self.last_event_var.set(f"Старт · RSSI {event.get('rssi', '—')}")
-        elif kind == "lap":
-            lap_no = event.get("lap", len(self.rows) + 1)
-            lap_ms = event.get("lap_time_ms")
-            total_ms = event.get("total_time_ms")
-            rssi = event.get("rssi", "—")
-            row = {
-                "pilot": event.get("pilot", self.pilot),
-                "lap": lap_no,
-                "lap_time_ms": lap_ms,
-                "total_time_ms": total_ms,
-                "rssi": rssi,
-                "received": received,
-            }
-            self.rows.append(row)
-            self.table.insert("", "end", values=(
-                lap_no, fmt_ms(lap_ms), fmt_ms(total_ms), rssi, received.replace("T", " ")
-            ))
-            self.race_started = True
-            self.race_var.set("Идёт заезд")
-            self.laps_var.set(str(lap_no))
-            self.total_var.set(fmt_ms(total_ms))
-            self.last_event_var.set(f"Круг {lap_no} · {fmt_ms(lap_ms)}")
+            if rssi is not None:
+                p["rssi"] = safe_int(rssi, None)
+            if kind == "telemetry":
+                p["status"] = "СИГНАЛ BLE"
+                self.receiver_text.set("ПРИЁМНИК ПОЛУЧАЕТ TELEMETRY")
+            elif kind == "status":
+                p["status"] = str(event.get("state", "НА СВЯЗИ")).upper()
+            elif kind == "start":
+                p["started"] = True
+                p["status"] = "В ЗАЕЗДЕ"
+                p["laps"] = 0
+                p["last_ms"] = None
+                p["total_ms"] = 0
+                self.race_text.set("ЗАЕЗД ИДЁТ")
+                self.last_event_text.set(f"СТАРТ  •  {p['name']} ({pid})")
+            elif kind == "lap":
+                lap_no = safe_int(event.get("lap"), p["laps"] + 1)
+                lap_ms = safe_int(event.get("lap_time_ms"), -1)
+                total_ms = safe_int(event.get("total_time_ms"), -1)
+                if lap_ms < 0:
+                    self.last_event_text.set(f"Пропущено событие круга без lap_time_ms: {pid}")
+                    return
+                p["laps"] = max(p["laps"], lap_no)
+                p["last_ms"] = lap_ms
+                p["total_ms"] = total_ms if total_ms >= 0 else p["total_ms"]
+                p["started"] = True
+                p["status"] = "В ЗАЕЗДЕ"
+                is_best = p["best_ms"] is None or lap_ms < p["best_ms"]
+                if is_best:
+                    p["best_ms"] = lap_ms
+                    p["flash"] = 10
+                self.rows.append({
+                    "pilot_id": pid, "pilot": p["name"], "lap": lap_no,
+                    "lap_time_ms": lap_ms, "total_time_ms": p["total_ms"],
+                    "rssi": p["rssi"] if p["rssi"] is not None else "",
+                    "received": received,
+                })
+                self.table.insert("", 0, values=(p["name"], lap_no, fmt_ms(lap_ms),
+                    fmt_ms(p["total_ms"]), p["rssi"] if p["rssi"] is not None else "—",
+                    received.replace("T", " ")))
+                marker = "  ★ ЛИЧНЫЙ РЕКОРД" if is_best else ""
+                self.last_event_text.set(f"{p['name']}  •  круг {lap_no}: {fmt_ms(lap_ms)}{marker}")
+                self.race_text.set("ЗАЕЗД ИДЁТ")
+                self.update_best_lap(is_best)
+            self.update_pilot_cards()
+            self.update_ranking()
         elif kind == "error":
-            self.last_event_var.set(f"Ошибка приёмника: {event.get('message', '')}")
+            self.last_event_text.set(f"ОШИБКА ПРИЁМНИКА: {event.get('message', '')}")
         elif kind == "reader_error":
-            self.connection_var.set("Ошибка чтения порта")
             self.disconnect()
-            messagebox.showerror("Ошибка Serial", event.get("message", "Неизвестная ошибка"))
+            messagebox.showerror("Ошибка Serial", event.get("message", "Ошибка чтения порта"))
         elif kind == "text":
-            self.last_event_var.set(event.get("message", "")[:100])
+            self.last_event_text.set(event.get("message", "")[:120])
+
+    def update_best_lap(self, new_record=False):
+        eligible = [(p["best_ms"], p["name"], pid) for pid, p in self.pilots.items() if p["best_ms"] is not None]
+        if not eligible:
+            self.best_name.configure(text="ОЖИДАЕМ РЕЗУЛЬТАТЫ")
+            self.best_time.configure(text="—:—.———")
+            self.best_sub.configure(text="РЕКОРД НЕ УСТАНОВЛЕН")
+            return
+        ms, name, pid = min(eligible)
+        self.best_name.configure(text=f"{name}  •  {pid}")
+        self.best_time.configure(text=fmt_ms(ms))
+        self.best_sub.configure(text="НОВЫЙ РЕКОРД!" if new_record else "ЛУЧШИЙ РЕЗУЛЬТАТ СЕССИИ")
+        if new_record:
+            self.best_time.configure(text_color="#FFFFFF")
+
+    def update_pilot_cards(self):
+        for pid, p in self.pilots.items():
+            card = self.pilot_cards.get(pid)
+            if not card:
+                continue
+            card["name"].configure(text=p["name"])
+            card["status"].configure(text=p["status"])
+            card["last"].configure(text=fmt_ms(p["last_ms"]))
+            card["best"].configure(text=fmt_ms(p["best_ms"]))
+            card["laps"].configure(text=str(p["laps"]))
+            if p["status"] == "В ЗАЕЗДЕ":
+                card["status"].configure(text_color="#55E0B5", fg_color="#12352F")
+            elif p["status"] == "СИГНАЛ BLE":
+                card["status"].configure(text_color="#72B7FF", fg_color="#172E4B")
+            else:
+                card["status"].configure(text_color="#9AAAC3", fg_color="#25344A")
+
+    def update_ranking(self):
+        ranked = sorted(((p["best_ms"], p["name"], pid) for pid, p in self.pilots.items()
+                         if p["best_ms"] is not None), key=lambda item: item[0])
+        for i, widgets in enumerate(self.ranking_labels):
+            line, rank, name, lap = widgets
+            if i < len(ranked):
+                ms, pilot_name, pid = ranked[i]
+                rank.configure(text=f"{i + 1:02d}")
+                name.configure(text=pilot_name)
+                lap.configure(text=fmt_ms(ms))
+                color = "#173C37" if i == 0 else "#18283E" if i < 3 else "#152238"
+                line.configure(fg_color=color)
+            else:
+                rank.configure(text="—")
+                name.configure(text="Ожидание пилота")
+                lap.configure(text="—")
+                line.configure(fg_color="#152238")
+        self.update_best_lap()
+
+    def animate(self):
+        pulse = int((time.time() * 3) % 2)
+        for p in self.pilots.values():
+            if p["flash"] > 0:
+                p["flash"] -= 1
+                card = self.pilot_cards.get(p["id"])
+                if card:
+                    card["frame"].configure(border_color="#35D6C5" if pulse else "#A4FFF0",
+                                             border_width=2)
+            else:
+                card = self.pilot_cards.get(p["id"])
+                if card:
+                    card["frame"].configure(border_color="#1D2D45", border_width=1)
+        self.root.after(250, self.animate)
+
+    def edit_pilots(self):
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Настройка пилотов")
+        dialog.geometry("520x500")
+        dialog.configure(fg_color="#0D1525")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text="ИМЕНА УЧАСТНИКОВ", font=("Segoe UI", 20, "bold"),
+                     text_color="#F0F5FF").pack(anchor="w", padx=24, pady=(22, 8))
+        entries = {}
+        for pid, p in self.pilots.items():
+            row = ctk.CTkFrame(dialog, fg_color="#142138", corner_radius=10)
+            row.pack(fill="x", padx=20, pady=5)
+            ctk.CTkLabel(row, text=pid, width=100, font=("Consolas", 12),
+                         text_color="#6F87AA").pack(side="left", padx=12, pady=10)
+            entry = ctk.CTkEntry(row, width=290, height=34)
+            entry.insert(0, p["name"])
+            entry.pack(side="left", padx=8)
+            entries[pid] = entry
+
+        def save():
+            for pid, entry in entries.items():
+                value = entry.get().strip()
+                if value:
+                    self.pilots[pid]["name"] = value[:32]
+            self.save_settings()
+            self.update_pilot_cards()
+            self.update_ranking()
+            for row in self.rows:
+                if row["pilot_id"] in self.pilots:
+                    row["pilot"] = self.pilots[row["pilot_id"]]["name"]
+            dialog.destroy()
+        ctk.CTkButton(dialog, text="СОХРАНИТЬ", height=42, fg_color="#087F75",
+                      hover_color="#0A9C8F", command=save).pack(fill="x", padx=20, pady=20)
 
     def reset_race(self):
         if self.serial_port is None or not self.serial_port.is_open:
-            messagebox.showwarning("FPV Timer", "Сначала подключитесь к приёмнику.")
+            messagebox.showwarning(APP_NAME, "Сначала подключитесь к приёмнику.")
+            return
+        if not messagebox.askyesno("Сброс заезда", "Очистить результаты всех шести пилотов и отправить RESET приёмнику?"):
             return
         try:
             self.serial_port.write(b"RESET\n")
+            for pid, old in list(self.pilots.items()):
+                self.pilots[pid] = self.new_pilot(pid, old["name"], old["enabled"])
             self.rows.clear()
             for item in self.table.get_children():
                 self.table.delete(item)
-            self.race_started = False
-            self.race_var.set("Ожидание старта")
-            self.laps_var.set("0")
-            self.total_var.set("—")
-            self.last_event_var.set("Отправлена команда RESET")
+            self.race_text.set("ГОТОВ К ЗАЕЗДУ")
+            self.last_event_text.set("Результаты сброшены")
+            self.update_pilot_cards()
+            self.update_ranking()
         except (serial.SerialException, OSError) as exc:
-            messagebox.showerror("Ошибка", str(exc))
+            messagebox.showerror("Ошибка сброса", str(exc))
 
     def export_csv(self):
         if not self.rows:
@@ -254,20 +541,30 @@ class FPVTimerApp:
             return
         filename = filedialog.asksaveasfilename(
             title="Сохранить результаты", defaultextension=".csv",
-            filetypes=[("CSV", "*.csv")], initialfile="fpv_timer_results.csv"
-        )
+            filetypes=[("CSV", "*.csv")], initialfile="fpv_timer_results.csv")
         if not filename:
             return
         try:
             with open(filename, "w", newline="", encoding="utf-8-sig") as file:
                 writer = csv.DictWriter(file, fieldnames=[
-                    "pilot", "lap", "lap_time_ms", "total_time_ms", "rssi", "received"
+                    "pilot_id", "pilot", "lap", "lap_time_ms", "total_time_ms", "rssi", "received"
                 ], delimiter=";")
                 writer.writeheader()
                 writer.writerows(self.rows)
             messagebox.showinfo("Экспорт CSV", f"Результаты сохранены:\n{filename}")
         except OSError as exc:
             messagebox.showerror("Ошибка сохранения", str(exc))
+
+    def toggle_fullscreen(self, _event=None):
+        self.fullscreen = not self.fullscreen
+        self.root.attributes("-fullscreen", self.fullscreen)
+        return "break"
+
+    def leave_fullscreen(self, _event=None):
+        if self.fullscreen:
+            self.fullscreen = False
+            self.root.attributes("-fullscreen", False)
+        return "break"
 
     def disconnect(self):
         self.stop_reader.set()
@@ -279,9 +576,11 @@ class FPVTimerApp:
                     port.close()
             except (serial.SerialException, OSError):
                 pass
-        self.connection_var.set("Отключено")
+        self.connection_text.set("ПРИЁМНИК НЕ ПОДКЛЮЧЁН")
+        self.connection_badge.configure(text_color="#FFB86B", fg_color="#302315")
         self.connect_btn.configure(state="normal")
         self.disconnect_btn.configure(state="disabled")
+        self.receiver_text.set("ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ")
 
     def on_close(self):
         self.disconnect()
@@ -289,6 +588,6 @@ class FPVTimerApp:
 
 
 if __name__ == "__main__":
-    root = tk.Tk()
+    root = ctk.CTk()
     app = FPVTimerApp(root)
     root.mainloop()
