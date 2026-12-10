@@ -172,6 +172,20 @@ class MainActivity : Activity() {
         status.text = "ОТКЛЮЧЕНО"
     }
 
+    private fun resetRace() {
+        sendCommand("RESET")
+        pilots.values.forEach { p ->
+            p.laps = 0
+            p.lastMs = null
+            p.bestMs = null
+            p.totalMs = 0
+            p.started = false
+        }
+        historyLines.clear()
+        history.text = ""
+        renderPilots()
+    }
+
     private fun sendCommand(command: String) {
         val sent = socket?.send(command) ?: false
         if (!sent) Toast.makeText(this, "Нет соединения с приёмником", Toast.LENGTH_SHORT).show()
