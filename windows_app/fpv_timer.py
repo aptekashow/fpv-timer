@@ -404,9 +404,10 @@ class FPVTimerApp:
                 marker = "  ★ ЛИЧНЫЙ РЕКОРД" if is_best else ""
                 self.last_event_text.set(f"{p['name']}  •  круг {lap_no}: {fmt_ms(lap_ms)}{marker}")
                 self.race_text.set("ЗАЕЗД ИДЁТ")
-                self.update_best_lap(is_best)
             self.update_pilot_cards()
             self.update_ranking()
+            if kind == "lap":
+                self.update_best_lap(is_best)
         elif kind == "error":
             self.last_event_text.set(f"ОШИБКА ПРИЁМНИКА: {event.get('message', '')}")
         elif kind == "reader_error":
