@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.*
 import okhttp3.*
 import org.json.JSONObject
@@ -67,7 +68,7 @@ class MainActivity : Activity() {
             textSize = 19f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         status = TextView(this).apply {
             text = "ОЖИДАНИЕ ПРИЁМНИКА"
             textSize = 11f
@@ -103,7 +104,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener { if (socket == null) connectWifi() else disconnectWifi() }
         }
-        connectionRow.addView(connect, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 42).apply { setMargins(0, 0, 6, 0) })
+        connectionRow.addView(connect, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 42).apply { setMargins(0, 0, 6, 0) })
         reset = Button(this).apply {
             text = "СБРОС"
             textSize = 11f
@@ -112,7 +113,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener { resetRace() }
         }
-        connectionRow.addView(reset, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 42))
+        connectionRow.addView(reset, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 42))
         root.addView(connectionRow)
 
         root.addView(TextView(this).apply {
@@ -123,7 +124,7 @@ class MainActivity : Activity() {
             setPadding(0, 2, 0, 4)
         })
         cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(cards, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, if (landscape) 5f else 6f))
+        root.addView(cards, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, if (landscape) 5f else 6f))
         root.addView(TextView(this).apply {
             text = "ИСТОРИЯ КРУГОВ"
             textSize = 11f
@@ -138,7 +139,7 @@ class MainActivity : Activity() {
             setBackgroundColor(panel)
         }
         val historyScroll = ScrollView(this).apply { addView(history) }
-        root.addView(historyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 2f))
+        root.addView(historyScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f))
     }
 
     private fun connectWifi() {
@@ -262,12 +263,12 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     maxLines = 4
                 }
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 lp.setMargins(if (index == 0) 0 else 4, 0, if (index == rowPilots.lastIndex) 0 else 4, 6)
                 row.addView(card, lp)
                 cardViews[p.id] = card
             }
-            cards.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            cards.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
     }
 
