@@ -255,7 +255,7 @@ class MainActivity : Activity() {
                 val last = p.lastMs?.let { formatMs(it) } ?: "--:--.---"
                 val best = p.bestMs?.let { formatMs(it) } ?: "--:--.---"
                 val card = TextView(this).apply {
-                    text = "\${p.name}  •  \${p.id}\nКРУГИ  \${p.laps}\nПосл. $last\nЛуч.  $best"
+                    text = "${p.name}  •  ${p.id}\nКРУГИ  ${p.laps}\nПосл. $last\nЛуч.  $best"
                     textSize = 11f
                     setTextColor(Color.WHITE)
                     setBackgroundColor(panel)
