@@ -1,6 +1,7 @@
 package com.aptekashow.fpvtimer
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -44,7 +45,8 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         for (i in 1..6) {
             val id = "FPV-%04d".format(i)
-            pilots[id] = Pilot(id = id, name = "Пилот $i")
+            val savedName = getSharedPreferences("fpv_timer", MODE_PRIVATE).getString("pilot_name_$id", null)
+            pilots[id] = Pilot(id = id, name = savedName?.takeIf { it.isNotBlank() } ?: "Пилот $i")
         }
         buildUi()
         renderPilots()
@@ -262,6 +264,9 @@ class MainActivity : Activity() {
                     setPadding(8, 4, 5, 4)
                     gravity = Gravity.CENTER_VERTICAL
                     maxLines = 4
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { showRenameDialog(p) }
                 }
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                 lp.setMargins(if (index == 0) 0 else 4, 0, if (index == rowPilots.lastIndex) 0 else 4, 6)
@@ -270,6 +275,32 @@ class MainActivity : Activity() {
             }
             cards.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+    }
+
+    private fun showRenameDialog(pilot: Pilot) {
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            setText(pilot.name)
+            setSelection(text.length)
+            hint = "Имя пилота"
+            setPadding(24, 12, 24, 12)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Переименовать " + pilot.id)
+            .setView(input)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val newName = input.text.toString().trim()
+                if (newName.isNotEmpty()) {
+                    pilot.name = newName.take(24)
+                    getSharedPreferences("fpv_timer", MODE_PRIVATE)
+                        .edit().putString("pilot_name_" + pilot.id, pilot.name).apply()
+                    renderPilots()
+                } else {
+                    Toast.makeText(this, "Введите имя пилота", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
     }
 
     private fun formatMs(value: Long): String {
