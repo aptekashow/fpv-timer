@@ -119,6 +119,7 @@ class FPVTimerApp:
         self.selected_pilot = "FPV-0001"
         self.pilots = {}
         self.load_settings()
+        self.theme_var = tk.StringVar(value=self.theme)
 
         self.lap_count_var = tk.StringVar(value=str(self.race_laps))
         self.countdown_label = None
@@ -163,6 +164,9 @@ class FPVTimerApp:
         self.race_laps = max(1, min(50, safe_int(settings.get("race_laps", 5), 5)))
         self.music_enabled = bool(settings.get("music_enabled", True))
         self.music_track = str(settings.get("music_track", "") or "")
+        self.theme = str(settings.get("theme", "Темная (Pornhub)"))
+        if self.theme not in ("Светлая (Ozon)", "Темная (Pornhub)", "Цветная (Google)"):
+            self.theme = "Темная (Pornhub)"
         for i in range(1, PILOT_COUNT + 1):
             pid = f"FPV-{i:04d}"
             item = saved.get(pid, {})
@@ -175,6 +179,7 @@ class FPVTimerApp:
             "race_laps": self.race_laps,
             "music_enabled": self.music_enabled,
             "music_track": self.music_track,
+            "theme": self.theme_var.get(),
         }
         SETTINGS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -216,9 +221,14 @@ class FPVTimerApp:
                      font=("Segoe UI", 11, "bold"), text_color="#FFB86B",
                      fg_color="#302315", corner_radius=14, padx=16, pady=9)
         self.connection_badge.grid(row=0, column=2, padx=10)
+        self.theme_menu = ctk.CTkOptionMenu(
+            header, variable=self.theme_var,
+            values=["Светлая (Ozon)", "Темная (Pornhub)", "Цветная (Google)"],
+            width=175, height=36, command=self.change_theme)
+        self.theme_menu.grid(row=0, column=3, padx=8)
         ctk.CTkButton(header, text="⛶  ПОЛНЫЙ ЭКРАН", width=170, height=38,
                       fg_color="#1A2940", hover_color="#263B5A",
-                      command=self.toggle_fullscreen).grid(row=0, column=3, padx=(8, 24))
+                      command=self.toggle_fullscreen).grid(row=0, column=4, padx=(8, 24))
 
         main = ctk.CTkFrame(self.root, fg_color="transparent")
         main.grid(row=1, column=0, sticky="nsew", padx=22, pady=(16, 20))
@@ -247,6 +257,8 @@ class FPVTimerApp:
         self.disconnect_btn.pack(side="left", padx=4, pady=10)
         ctk.CTkButton(toolbar, text="ИМЕНА ПИЛОТОВ", width=150, height=36, fg_color="#29364B",
                       hover_color="#3A4C68", command=self.edit_pilots).pack(side="left", padx=(16, 4), pady=10)
+        ctk.CTkButton(toolbar, text="РЕЗУЛЬТАТЫ", width=125, height=36, fg_color="#087F75",
+                      hover_color="#0A9C8F", command=self.show_results).pack(side="left", padx=4, pady=10)
         ctk.CTkButton(toolbar, text="СБРОС ЗАЕЗДА", width=135, height=36, fg_color="#7D3545",
                       hover_color="#A64258", command=self.reset_race).pack(side="left", padx=4, pady=10)
         ctk.CTkButton(toolbar, text="ЭКСПОРТ CSV", width=120, height=36, fg_color="#29364B",
@@ -325,7 +337,12 @@ class FPVTimerApp:
             race_controls, text="▶  СТАРТ", width=150, height=42,
             font=("Segoe UI", 14, "bold"), fg_color="#087F75",
             hover_color="#0A9C8F", command=self.start_race)
-        self.start_btn.pack(side="left", padx=(0, 10))
+        self.start_btn.pack(side="left", padx=(0, 8))
+        self.stop_btn = ctk.CTkButton(
+            race_controls, text="■  СТОП", width=105, height=42,
+            font=("Segoe UI", 12, "bold"), fg_color="#7D3545",
+            hover_color="#A64258", command=self.stop_race, state="disabled")
+        self.stop_btn.pack(side="left", padx=(0, 10))
         ctk.CTkLabel(race_controls, text="КРУГОВ:", font=("Segoe UI", 10, "bold"),
                      text_color="#8EA3C4").pack(side="left", padx=(2, 6))
         self.laps_menu = ctk.CTkOptionMenu(
@@ -378,6 +395,7 @@ class FPVTimerApp:
 
         self.update_pilot_cards()
         self.update_ranking()
+        self.apply_theme()
 
     def _metric(self, parent, label, value, column, color):
         box = ctk.CTkFrame(parent, fg_color="transparent")
@@ -618,6 +636,8 @@ class FPVTimerApp:
                         + ("  ★ ЛУЧШИЙ КРУГ" if is_best else ""))
                 finished_count = sum(1 for pilot in self.pilots.values() if pilot["finished"])
                 self.race_text.set(f"ЗАЕЗД ИДЁТ  •  ФИНИШ: {finished_count}")
+                if finished_count == sum(1 for pilot in self.pilots.values() if pilot["enabled"]):
+                    self.stop_race(all_finished=True)
             self.update_pilot_cards()
             self.update_ranking()
             if kind in ("start", "lap"):
@@ -755,6 +775,7 @@ class FPVTimerApp:
         )
         self.countdown_sound_thread.start()
         self.start_btn.configure(state="disabled", text="ОТСЧЁТ...")
+        self.stop_btn.configure(state="normal")
         self.race_text.set("ОБРАТНЫЙ ОТСЧЁТ")
         self.countdown_label.configure(text="10", text_color="#FFD166")
         self.last_event_text.set(f"Старт через 10 секунд  •  дистанция {self.race_laps} кругов")
@@ -799,6 +820,7 @@ class FPVTimerApp:
         self.race_start_wall = datetime.now().astimezone()
         self.countdown_label.configure(text="СТАРТ!", text_color="#35D6C5")
         self.race_text.set("ЗАЕЗД ИДЁТ")
+        self.stop_btn.configure(state="normal")
         self.last_event_text.set(
             f"СТАРТ ЗАЕЗДА  •  {self.race_start_wall.strftime('%H:%M:%S')}  •  "
             f"дистанция {self.race_laps} кругов")
@@ -917,6 +939,177 @@ class FPVTimerApp:
         ctk.CTkButton(dialog, text="СОХРАНИТЬ", height=42, fg_color="#087F75",
                       hover_color="#0A9C8F", command=save).pack(fill="x", padx=20, pady=20)
 
+    def stop_race(self, all_finished=False):
+        if self.race_phase not in ("countdown", "running"):
+            return
+        if self.countdown_job is not None:
+            try:
+                self.root.after_cancel(self.countdown_job)
+            except tk.TclError:
+                pass
+            self.countdown_job = None
+        self.countdown_sound_cancel.set()
+        self.stop_music()
+        self.countdown_deadline = None
+        self.race_phase = "stopped"
+        now = time.monotonic()
+        for p in self.pilots.values():
+            if p["enabled"] and not p["finished"]:
+                p["status"] = "ЧМО"
+                if p["started"] and self.race_start_monotonic is not None:
+                    p["total_ms"] = int((now - self.race_start_monotonic) * 1000)
+        self.start_btn.configure(state="normal", text="▶  СТАРТ")
+        self.stop_btn.configure(state="disabled")
+        self.countdown_label.configure(text="ЗАЕЗД ЗАВЕРШЁН", text_color="#FFD166")
+        finished = sum(1 for p in self.pilots.values() if p["finished"])
+        self.race_text.set("ВСЕ ФИНИШИРОВАЛИ" if all_finished else f"ЗАЕЗД ОСТАНОВЛЕН  •  ФИНИШ: {finished}")
+        self.last_event_text.set("Все участники финишировали" if all_finished else "Заезд остановлен. Не финишировавшие пилоты отмечены как ЧМО.")
+        self.update_pilot_cards()
+        self.update_ranking()
+
+    def _results_order(self):
+        pilots = list(self.pilots.items())
+        pilots.sort(key=lambda item: (
+            0 if item[1]["finished"] else 1,
+            item[1]["total_ms"] if item[1]["finished"] and item[1]["total_ms"] is not None else 0,
+            -item[1]["laps"],
+            item[1]["total_ms"] if item[1]["total_ms"] is not None else float("inf"),
+            item[1]["name"].lower()))
+        return pilots
+
+    def show_results(self):
+        colors = self._theme_colors()
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Результаты заезда")
+        dialog.geometry("980x620")
+        dialog.minsize(760, 480)
+        dialog.configure(fg_color=colors["window"])
+        dialog.transient(self.root)
+        ctk.CTkLabel(dialog, text="ИТОГОВЫЕ РЕЗУЛЬТАТЫ",
+                     font=("Segoe UI", 22, "bold"), text_color=colors["text"]).pack(anchor="w", padx=22, pady=(20, 4))
+        ctk.CTkLabel(dialog, text="Дважды нажмите на пилота, чтобы открыть график его кругов",
+                     font=("Segoe UI", 11), text_color=colors["muted"]).pack(anchor="w", padx=22, pady=(0, 12))
+        frame = ctk.CTkFrame(dialog, fg_color=colors["panel"], corner_radius=12)
+        frame.pack(fill="both", expand=True, padx=18, pady=(0, 18))
+        cols = ("place", "pilot", "laps", "total", "best", "status")
+        table = ttk.Treeview(frame, columns=cols, show="headings", height=12)
+        for key, title, width in (
+            ("place", "МЕСТО", 80), ("pilot", "ПИЛОТ", 240), ("laps", "КРУГИ", 90),
+            ("total", "ОБЩЕЕ ВРЕМЯ", 170), ("best", "ЛУЧШИЙ КРУГ", 170), ("status", "СТАТУС", 130)):
+            table.heading(key, text=title)
+            table.column(key, width=width, anchor="center")
+        table.pack(fill="both", expand=True, padx=12, pady=12)
+        for place, (pid, p) in enumerate(self._results_order(), 1):
+            total = fmt_ms(p["total_ms"])
+            if p["started"] and not p["finished"] and self.race_phase == "running" and self.race_start_monotonic is not None:
+                total = fmt_ms(int((time.monotonic() - self.race_start_monotonic) * 1000))
+            table.insert("", "end", iid=pid, values=(place, p["name"], p["laps"], total, fmt_ms(p["best_ms"]), p["status"]))
+        def open_selected(_event=None):
+            selected = table.selection()
+            if selected:
+                self.show_pilot_lap_chart(selected[0])
+        table.bind("<Double-1>", open_selected)
+        table.bind("<Return>", open_selected)
+        ctk.CTkButton(dialog, text="ЗАКРЫТЬ", width=130, command=dialog.destroy).pack(pady=(0, 16))
+
+    def show_pilot_lap_chart(self, pid):
+        p = self.pilots.get(pid)
+        if not p:
+            return
+        laps = [(safe_int(row.get("lap"), -1), safe_int(row.get("lap_time_ms"), 0))
+                for row in self.rows if row.get("pilot_id") == pid and str(row.get("lap", "")).isdigit()]
+        laps.sort(key=lambda item: item[0])
+        colors = self._theme_colors()
+        chart = ctk.CTkToplevel(self.root)
+        chart.title(f"Круги — {p['name']}")
+        chart.geometry("820x500")
+        chart.configure(fg_color=colors["window"])
+        chart.transient(self.root)
+        ctk.CTkLabel(chart, text=f"{p['name']}  •  ГРАФИК КРУГОВ",
+                     font=("Segoe UI", 20, "bold"), text_color=colors["text"]).pack(anchor="w", padx=20, pady=(18, 4))
+        ctk.CTkLabel(chart, text=f"Лучший круг: {fmt_ms(p['best_ms'])}    Всего кругов: {len(laps)}",
+                     text_color=colors["muted"]).pack(anchor="w", padx=20, pady=(0, 8))
+        canvas = tk.Canvas(chart, bg=colors["panel"], highlightthickness=0, height=340)
+        canvas.pack(fill="both", expand=True, padx=18, pady=(4, 18))
+        if not laps:
+            canvas.create_text(400, 160, text="Пилот ещё не проехал ни одного круга",
+                               fill=colors["muted"], font=("Segoe UI", 14))
+            return
+        canvas.update_idletasks()
+        width, height = max(500, canvas.winfo_width()), max(260, canvas.winfo_height())
+        left, right, top, bottom = 75, width - 35, 25, height - 55
+        values = [v for _, v in laps]
+        low, high = min(values), max(values)
+        spread = max(1, high - low)
+        points = []
+        for index, (lap_no, value) in enumerate(laps):
+            x = left + (right - left) * (index / max(1, len(laps) - 1))
+            y = bottom - (value - low) / spread * (bottom - top)
+            points.append((x, y, lap_no, value))
+        canvas.create_line(left, top, left, bottom, fill=colors["muted"])
+        canvas.create_line(left, bottom, right, bottom, fill=colors["muted"])
+        canvas.create_text(8, top, anchor="w", text=fmt_ms(high), fill=colors["muted"])
+        canvas.create_text(8, bottom, anchor="w", text=fmt_ms(low), fill=colors["muted"])
+        if len(points) > 1:
+            for a, b in zip(points, points[1:]):
+                canvas.create_line(a[0], a[1], b[0], b[1], fill=colors["accent"], width=3)
+        for x, y, lap_no, value in points:
+            canvas.create_oval(x-5, y-5, x+5, y+5, fill=colors["accent"], outline="")
+            canvas.create_text(x, bottom+20, text=str(lap_no), fill=colors["text"])
+            canvas.create_text(x, y-16, text=fmt_ms(value), fill=colors["text"], font=("Segoe UI", 9, "bold"))
+
+    def _theme_colors(self):
+        themes = {
+            "Светлая (Ozon)": {"window":"#F3F7FC","panel":"#FFFFFF","text":"#172B4D","muted":"#64748B","accent":"#005BFF","button":"#005BFF","border":"#D7E3F3"},
+            "Темная (Pornhub)": {"window":"#080808","panel":"#171717","text":"#F5F5F5","muted":"#A3A3A3","accent":"#FF9900","button":"#FF9900","border":"#333333"},
+            "Цветная (Google)": {"window":"#F8F9FA","panel":"#FFFFFF","text":"#202124","muted":"#5F6368","accent":"#4285F4","button":"#34A853","border":"#DADCE0"},
+        }
+        return themes.get(self.theme_var.get(), themes["Темная (Pornhub)"])
+
+    def change_theme(self, value=None):
+        self.theme = value or self.theme_var.get()
+        self.theme_var.set(self.theme)
+        self.apply_theme()
+        self.save_settings()
+
+    def apply_theme(self):
+        colors = self._theme_colors()
+        mapping = {
+            "#080D18": colors["window"], "#0D1525": colors["panel"], "#101B2D": colors["panel"],
+            "#111D30": colors["panel"], "#111A2B": colors["panel"], "#142138": colors["panel"],
+            "#152238": colors["panel"], "#18283E": colors["panel"], "#1A2940": colors["border"],
+            "#1D2D45": colors["border"], "#25344A": colors["border"], "#263B5A": colors["border"],
+            "#29364B": colors["border"], "#2B4263": colors["border"], "#087F75": colors["button"],
+            "#0A9C8F": colors["accent"], "#35D6C5": colors["accent"], "#55E0B5": colors["accent"],
+            "#E8EEF9": colors["text"], "#F0F5FF": colors["text"], "#F4F7FC": colors["text"],
+            "#DCE6F6": colors["text"], "#B8C7DE": colors["muted"], "#8EA3C4": colors["muted"],
+            "#7186A8": colors["muted"], "#637A9D": colors["muted"], "#7D91B2": colors["muted"],
+            "#AFC4E8": colors["muted"], "#7D3545": "#C62828" if self.theme.startswith("Светлая") else "#7D3545",
+            "#A64258": "#B71C1C" if self.theme.startswith("Светлая") else "#A64258",
+        }
+        def recolor(widget):
+            for option in ("fg_color", "hover_color", "border_color", "text_color", "button_color"):
+                try:
+                    current = widget.cget(option)
+                    if isinstance(current, str) and current.upper() in mapping:
+                        widget.configure(**{option: mapping[current.upper()]})
+                except (tk.TclError, ValueError):
+                    pass
+            try:
+                children = widget.winfo_children()
+            except tk.TclError:
+                children = []
+            for child in children:
+                recolor(child)
+        recolor(self.root)
+        self.root.configure(fg_color=colors["window"])
+        style = ttk.Style()
+        style.configure("Treeview", background=colors["panel"], foreground=colors["text"],
+                        fieldbackground=colors["panel"], rowheight=34, borderwidth=0,
+                        font=("Segoe UI", 11))
+        style.configure("Treeview.Heading", background=colors["border"], foreground=colors["text"],
+                        relief="flat", font=("Segoe UI", 10, "bold"))
+
     def reset_race(self):
         connected = (self.ws_app is not None and self.ws_app.sock is not None and self.ws_app.sock.connected) if self.transport_var.get() == "Wi-Fi" else (self.serial_port is not None and self.serial_port.is_open)
         if not connected:
@@ -937,6 +1130,7 @@ class FPVTimerApp:
             self.race_start_monotonic = None
             self.stop_music()
             self.start_btn.configure(state="normal", text="▶  СТАРТ")
+            self.stop_btn.configure(state="disabled")
             self.countdown_label.configure(text="СТАРТ НЕ ДАН", text_color="#35D6C5")
             self.send_command("RESET")
             for pid, old in list(self.pilots.items()):
