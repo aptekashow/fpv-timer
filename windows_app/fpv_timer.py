@@ -532,13 +532,12 @@ class FPVTimerApp:
             if rssi is not None:
                 p["rssi"] = safe_int(rssi, None)
             if kind == "telemetry":
-                if self.race_phase != "running" and not p["started"]:
-                    p["status"] = "СИГНАЛ BLE"
-                else:
+                if not p["finished"]:
                     p["status"] = "СИГНАЛ BLE"
                 self.receiver_text.set("ПРИЁМНИК ПОЛУЧАЕТ TELEMETRY")
             elif kind == "status":
-                p["status"] = str(event.get("state", "НА СВЯЗИ")).upper()
+                if not p["finished"]:
+                    p["status"] = str(event.get("state", "НА СВЯЗИ")).upper()
             elif kind in ("start", "lap"):
                 try:
                     crossing_time = float(event.get("_monotonic_received", time.monotonic()))
