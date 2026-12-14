@@ -127,6 +127,8 @@ class FPVTimerApp:
         self.countdown_deadline = None
         self.countdown_job = None
         self.last_countdown_beep = None
+        self.countdown_sound_cancel = threading.Event()
+        self.countdown_sound_thread = None
         self.race_start_monotonic = None
         self.race_start_wall = None
         self.music_dir = resource_path("music")
@@ -740,13 +742,37 @@ class FPVTimerApp:
         self.race_laps = max(1, min(50, safe_int(self.lap_count_var.get(), 5)))
         self.save_settings()
         self.race_phase = "countdown"
-        self.countdown_deadline = time.monotonic() + 10.0
+        self.countdown_sound_cancel.set()
+        self.countdown_sound_cancel = threading.Event()
+        countdown_started_at = time.monotonic()
+        self.countdown_deadline = countdown_started_at + 10.0
         self.last_countdown_beep = None
+        self.countdown_sound_thread = threading.Thread(
+            target=self._countdown_sound_sequence,
+            args=(countdown_started_at, self.countdown_sound_cancel),
+            daemon=True,
+            name="FPV-countdown-sound",
+        )
+        self.countdown_sound_thread.start()
         self.start_btn.configure(state="disabled", text="ОТСЧЁТ...")
         self.race_text.set("ОБРАТНЫЙ ОТСЧЁТ")
         self.countdown_label.configure(text="10", text_color="#FFD166")
         self.last_event_text.set(f"Старт через 10 секунд  •  дистанция {self.race_laps} кругов")
         self._countdown_tick()
+
+    def _countdown_sound_sequence(self, started_at, cancel_event):
+        # Play each final-second beep against an absolute monotonic deadline.
+        # This worker is independent of Tkinter's UI refresh/event loop.
+        for second_mark in (5, 6, 7, 8, 9):
+            delay = started_at + second_mark - time.monotonic()
+            if delay > 0 and cancel_event.wait(delay):
+                return
+            if cancel_event.is_set():
+                return
+            try:
+                winsound.Beep(880, 120)
+            except RuntimeError:
+                pass
 
     def _countdown_tick(self):
         if self.race_phase != "countdown" or self.countdown_deadline is None:
@@ -755,9 +781,6 @@ class FPVTimerApp:
         remaining = max(0, int(remaining_time + 0.999))
         if remaining > 0:
             self.countdown_label.configure(text=str(remaining), text_color="#FFD166")
-            if remaining <= 5 and remaining != self.last_countdown_beep:
-                self.last_countdown_beep = remaining
-                self._beep_async(880, 120)
             self.countdown_job = self.root.after(50, self._countdown_tick)
             return
 
@@ -900,6 +923,7 @@ class FPVTimerApp:
                 self.countdown_job = None
             self.race_phase = "idle"
             self.countdown_deadline = None
+            self.countdown_sound_cancel.set()
             self.race_start_monotonic = None
             self.stop_music()
             self.start_btn.configure(state="normal", text="▶  СТАРТ")
@@ -973,6 +997,7 @@ class FPVTimerApp:
         self.receiver_text.set("ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ")
 
     def on_close(self):
+        self.countdown_sound_cancel.set()
         self.stop_music()
         self.disconnect()
         self.root.destroy()
