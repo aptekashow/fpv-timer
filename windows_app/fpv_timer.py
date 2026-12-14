@@ -636,7 +636,8 @@ class FPVTimerApp:
                         + ("  ★ ЛУЧШИЙ КРУГ" if is_best else ""))
                 finished_count = sum(1 for pilot in self.pilots.values() if pilot["finished"])
                 self.race_text.set(f"ЗАЕЗД ИДЁТ  •  ФИНИШ: {finished_count}")
-                if finished_count == sum(1 for pilot in self.pilots.values() if pilot["enabled"]):
+                active_pilots = [pilot for pilot in self.pilots.values() if pilot["started"] or pilot["finished"]]
+                if active_pilots and all(pilot["finished"] for pilot in active_pilots):
                     self.stop_race(all_finished=True)
             self.update_pilot_cards()
             self.update_ranking()
@@ -757,6 +758,9 @@ class FPVTimerApp:
             messagebox.showwarning(APP_NAME, "Сначала подключитесь к приёмнику.")
             return
         if self.race_phase in ("countdown", "running"):
+            return
+        if self.race_phase == "stopped":
+            messagebox.showinfo(APP_NAME, "Сначала сбросьте результаты предыдущего заезда.")
             return
         self.stop_music()
         self.race_laps = max(1, min(50, safe_int(self.lap_count_var.get(), 5)))
@@ -1087,6 +1091,16 @@ class FPVTimerApp:
             "#AFC4E8": colors["muted"], "#7D3545": "#C62828" if self.theme.startswith("Светлая") else "#7D3545",
             "#A64258": "#B71C1C" if self.theme.startswith("Светлая") else "#A64258",
         }
+        previous_name = getattr(self, "_applied_theme_name", None)
+        if previous_name:
+            previous = {
+                "Светлая (Ozon)": {"window":"#F3F7FC","panel":"#FFFFFF","text":"#172B4D","muted":"#64748B","accent":"#005BFF","button":"#005BFF","border":"#D7E3F3"},
+                "Темная (Pornhub)": {"window":"#080808","panel":"#171717","text":"#F5F5F5","muted":"#A3A3A3","accent":"#FF9900","button":"#FF9900","border":"#333333"},
+                "Цветная (Google)": {"window":"#F8F9FA","panel":"#FFFFFF","text":"#202124","muted":"#5F6368","accent":"#4285F4","button":"#34A853","border":"#DADCE0"},
+            }.get(previous_name, {})
+            for key in ("window", "panel", "text", "muted", "accent", "button", "border"):
+                if key in previous:
+                    mapping[previous[key].upper()] = colors[key]
         def recolor(widget):
             for option in ("fg_color", "hover_color", "border_color", "text_color", "button_color"):
                 try:
@@ -1102,6 +1116,7 @@ class FPVTimerApp:
             for child in children:
                 recolor(child)
         recolor(self.root)
+        self._applied_theme_name = self.theme_var.get()
         self.root.configure(fg_color=colors["window"])
         style = ttk.Style()
         style.configure("Treeview", background=colors["panel"], foreground=colors["text"],
