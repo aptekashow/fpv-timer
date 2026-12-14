@@ -1011,7 +1011,7 @@ class FPVTimerApp:
             selected = table.selection()
             if selected:
                 self.show_pilot_lap_chart(selected[0])
-        table.bind("<Double-1>", open_selected)
+        table.bind("<ButtonRelease-1>", open_selected)
         table.bind("<Return>", open_selected)
         ctk.CTkButton(dialog, text="ЗАКРЫТЬ", width=130, command=dialog.destroy).pack(pady=(0, 16))
 
