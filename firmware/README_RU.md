@@ -1,7 +1,7 @@
 # Прошивки FPV Timer
 
 ## Приёмник
-- Файл: `receiver/FPV_Timer_Receiver_v3_WIFI.ino`
+- Файл: `receiver/FPV_Timer_Receiver_v3_WIFI/FPV_Timer_Receiver_v3_WIFI.ino`
 - Плата: ESP32-S3 N16R8
 - Arduino IDE: `ESP32S3 Dev Module`
 - Библиотеки: `NimBLE-Arduino 2.x` и `WebSockets` (Links2004)
@@ -15,7 +15,7 @@
 - WebSocket: `ws://192.168.4.1:81`
 
 ## Транспондер
-- Файл: `transponder/FPV_Timer_Transponder_v2.ino`
+- Файл: `transponder/FPV_Timer_Transponder_v2/FPV_Timer_Transponder_v2.ino`
 - Плата: ESP32-C3 SuperMini
 - Arduino IDE: `ESP32C3 Dev Module`
 - Библиотека: `NimBLE-Arduino 2.x`
