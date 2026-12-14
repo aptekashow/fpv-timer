@@ -17,7 +17,7 @@
 
 static const uint32_t SERIAL_BAUD = 115200;
 static const char* WIFI_SSID = "FPV-TIMER";
-static const char* WIFI_PASSWORD = "12345678";
+static const char* WIFI_PASSWORD = "FPVrace2026";
 static const uint16_t WEBSOCKET_PORT = 81;
 static const uint8_t PILOT_COUNT = 6;
 
