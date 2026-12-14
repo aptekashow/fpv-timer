@@ -1,0 +1,122 @@
+name: Release FPV Timer
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r windows_app/requirements.txt
+          pip install pyinstaller
+      - name: Build Windows app
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name FPVTimer --icon windows_app/fpv_timer_icon.ico --add-data "windows_app/fpv_timer_icon.ico;." --add-data "windows_app/music;music" --collect-all customtkinter windows_app/fpv_timer.py
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          iscc /DMyAppVersion=$version windows_app/installer.iss
+      - name: Stage release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/FPV-Timer-Setup.exe release/
+          Copy-Item dist/FPVTimer/FPVTimer.exe release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release/*
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/gradle-build-action@v3
+        with:
+          gradle-version: "8.9"
+      - name: Build Android APK
+        run: gradle --no-daemon :app:assembleDebug
+        working-directory: android
+      - name: Stage release APK
+        run: |
+          mkdir -p release
+          cp android/app/build/outputs/apk/debug/app-debug.apk release/FPV-Timer-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release/*
+          if-no-files-found: error
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@4.0.0
+          arduino-cli lib install "NimBLE-Arduino"
+          arduino-cli lib install "WebSockets"
+      - name: Compile receiver and transponder
+        run: |
+          mkdir -p release
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/receiver/FPV_Timer_Receiver_v3_WIFI.ino --output-dir release/receiver
+          arduino-cli compile --fqbn esp32:esp32:esp32c3 firmware/transponder/FPV_Timer_Transponder_v2.ino --output-dir release/transponder
+          cp release/receiver/FPV_Timer_Receiver_v3_WIFI.ino.bin release/
+          cp release/transponder/FPV_Timer_Transponder_v2.ino.bin release/
+          zip -r release/FPV-Timer-Firmware-Source.zip firmware
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-firmware
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [windows, android, firmware]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-android
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-firmware
+          path: release-assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: FPV Timer ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/FPV-Timer-Setup.exe
+            release-assets/FPVTimer.exe
+            release-assets/FPV-Timer-Android.apk
+            release-assets/FPV_Timer_Receiver_v3_WIFI.ino.bin
+            release-assets/FPV_Timer_Transponder_v2.ino.bin
+            release-assets/FPV-Timer-Firmware-Source.zip
