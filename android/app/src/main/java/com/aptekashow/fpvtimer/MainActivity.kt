@@ -309,7 +309,7 @@ class MainActivity : Activity() {
         root.addView(btn("НАЗАД"){dialog.dismiss()},LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(7)})
         dialog.setView(root);dialog.show();dialog.window?.setLayout((resources.displayMetrics.widthPixels*.97f).toInt(),(resources.displayMetrics.heightPixels*.8f).toInt())
     }
-    private inner class ChartView(private val values:List<Long>,private val colors:Palette):View(this){
+    private inner class ChartView(private val values:List<Long>,private val colors:Palette):View(this@MainActivity){
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas:Canvas){
             canvas.drawColor(colors.panel)
