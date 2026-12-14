@@ -56,12 +56,19 @@ class Mp3Player:
         self.alias = "fpv_timer_music"
         self.is_open = False
         self.winmm = ctypes.windll.winmm
+        self._mci_send = self.winmm.mciSendStringW
+        self._mci_send.argtypes = (
+            ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_void_p)
+        self._mci_send.restype = ctypes.c_uint
+        self._mci_error = self.winmm.mciGetErrorStringW
+        self._mci_error.argtypes = (ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_uint)
+        self._mci_error.restype = ctypes.c_int
 
     def _send(self, command):
-        result = self.winmm.mciSendStringW(command, None, 0, None)
+        result = self._mci_send(command, None, 0, None)
         if result:
             error = ctypes.create_unicode_buffer(256)
-            self.winmm.mciGetErrorStringW(result, error, 256)
+            self._mci_error(result, error, 256)
             raise RuntimeError(error.value or f"MCI error {result}")
 
     def play(self, path):
