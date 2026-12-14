@@ -761,18 +761,28 @@ class FPVTimerApp:
         self._countdown_tick()
 
     def _countdown_sound_sequence(self, started_at, cancel_event):
-        # Play each final-second beep against an absolute monotonic deadline.
-        # This worker is independent of Tkinter's UI refresh/event loop.
-        for second_mark in (5, 6, 7, 8, 9):
+        # One dedicated worker plays the complete sequence, independently of Tkinter.
+        # Three short warning beeps, then one long start tone of a different pitch.
+        for second_mark in (7, 8, 9):
             delay = started_at + second_mark - time.monotonic()
             if delay > 0 and cancel_event.wait(delay):
                 return
             if cancel_event.is_set():
                 return
             try:
-                winsound.Beep(880, 120)
+                winsound.Beep(880, 160)
             except RuntimeError:
                 pass
+
+        delay = started_at + 10.0 - time.monotonic()
+        if delay > 0 and cancel_event.wait(delay):
+            return
+        if cancel_event.is_set():
+            return
+        try:
+            winsound.Beep(1450, 1000)
+        except RuntimeError:
+            pass
 
     def _countdown_tick(self):
         if self.race_phase != "countdown" or self.countdown_deadline is None:
@@ -792,7 +802,7 @@ class FPVTimerApp:
         self.last_event_text.set(
             f"СТАРТ ЗАЕЗДА  •  {self.race_start_wall.strftime('%H:%M:%S')}  •  "
             f"дистанция {self.race_laps} кругов")
-        self._beep_async(1450, 1000)
+        # The countdown sound worker plays the long start tone at this moment.
         # Music begins only after the long start tone has finished.
         self.root.after(1050, self.play_music_after_start)
 
