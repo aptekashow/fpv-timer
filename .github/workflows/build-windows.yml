@@ -29,14 +29,14 @@ jobs:
 
       - name: Build application
         run: |
-          pyinstaller --noconfirm --clean --windowed --name FPVTimer --icon windows_app/fpv_timer_icon.ico --add-data "windows_app/fpv_timer_icon.ico;." --collect-all customtkinter windows_app/fpv_timer.py
+          pyinstaller --noconfirm --clean --windowed --name FPVTimer --icon windows_app/fpv_timer_icon.ico --add-data "windows_app/fpv_timer_icon.ico;." --add-data "windows_app/music;music" --collect-all customtkinter windows_app/fpv_timer.py
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
       - name: Build installer
         run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart('v') } else { "1.1.0" }
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart('v') } else { "1.2.0" }
           iscc /DMyAppVersion=$version windows_app/installer.iss
 
       - name: Upload build artifacts
