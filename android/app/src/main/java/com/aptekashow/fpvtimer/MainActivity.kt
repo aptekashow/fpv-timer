@@ -12,6 +12,7 @@ import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Bundle
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -93,6 +94,11 @@ class MainActivity : Activity() {
             val id="FPV-%04d".format(i)
             pilots[id]=Pilot(id,prefs.getString("pilot_name_"+id,"Пилот "+i) ?: "Пилот "+i)
         }
+        buildUi()
+    }
+
+    override fun onConfigurationChanged(newConfig:Configuration) {
+        super.onConfigurationChanged(newConfig)
         buildUi()
     }
 
@@ -192,8 +198,8 @@ class MainActivity : Activity() {
                     p.finished=p.laps>=raceLaps;p.status=if(p.finished)"ФИНИШ" else "В ЗАЕЗДЕ"
                     records.add(LapRecord(id,p.laps,lap,p.total))
                     val old=history.text.toString().takeUnless{it=="Пока нет кругов"}?: ""
-                    history.text=(p.name+" • круг "+p.laps+": "+formatMs(lap)+(if(p.finished)" • ФИНИШ" else "")+
-                        if(old.isBlank())"" else "\n"+old).lineSequence().take(35).joinToString("\n")
+                    val eventLine=p.name+" • круг "+p.laps+": "+formatMs(lap)+(if(p.finished)" • ФИНИШ" else "")
+                    history.text=(eventLine+(if(old.isBlank())"" else "\n"+old)).lineSequence().take(35).joinToString("\n")
                     if(pilots.values.all{it.finished})stopRace(true)
                     renderPilots()
                 }
