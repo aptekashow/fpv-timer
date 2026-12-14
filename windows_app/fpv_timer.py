@@ -558,20 +558,21 @@ class FPVTimerApp:
                     return
 
                 first_counted_crossing = not p["started"]
-                elapsed_ms = max(0, int((crossing_time - self.race_start_monotonic) * 1000))
                 firmware_lap_ms = safe_int(event.get("lap_time_ms"), -1)
                 if first_counted_crossing:
                     # The first gate pass after the common start signal is lap 1.
-                    lap_ms = elapsed_ms
+                    lap_ms = max(0, int((crossing_time - self.race_start_monotonic) * 1000))
                 else:
                     # Keep receiver-side high-resolution lap timing where available.
                     lap_ms = firmware_lap_ms if firmware_lap_ms >= 0 else max(
                         0, int((crossing_time - p["last_crossing_monotonic"]) * 1000))
 
+                # Sum the lap durations: firmware total_time_ms may include pre-start passes.
+                total_ms = max(0, safe_int(p["total_ms"], 0)) + lap_ms
                 lap_no = p["laps"] + 1
                 p["laps"] = lap_no
                 p["last_ms"] = lap_ms
-                p["total_ms"] = elapsed_ms
+                p["total_ms"] = total_ms
                 p["last_crossing_monotonic"] = crossing_time
                 p["started"] = True
                 is_best = p["best_ms"] is None or lap_ms < p["best_ms"]
@@ -581,33 +582,33 @@ class FPVTimerApp:
 
                 self.rows.append({
                     "pilot_id": pid, "pilot": p["name"], "lap": lap_no,
-                    "lap_time_ms": lap_ms, "total_time_ms": elapsed_ms,
+                    "lap_time_ms": lap_ms, "total_time_ms": total_ms,
                     "rssi": p["rssi"] if p["rssi"] is not None else "",
                     "received": received,
                 })
                 self.table.insert("", 0, values=(
-                    p["name"], lap_no, fmt_ms(lap_ms), fmt_ms(elapsed_ms),
+                    p["name"], lap_no, fmt_ms(lap_ms), fmt_ms(total_ms),
                     p["rssi"] if p["rssi"] is not None else "—",
                     received.replace("T", " ")))
 
                 if lap_no >= self.race_laps:
                     p["finished"] = True
                     p["status"] = "ФИНИШ"
-                    p["total_ms"] = elapsed_ms
+                    p["total_ms"] = total_ms
                     p["last_crossing_monotonic"] = None
                     self.rows.append({
                         "pilot_id": pid, "pilot": p["name"], "lap": "ФИНИШ",
-                        "lap_time_ms": "", "total_time_ms": elapsed_ms,
+                        "lap_time_ms": "", "total_time_ms": total_ms,
                         "rssi": p["rssi"] if p["rssi"] is not None else "",
                         "received": received,
                     })
                     self.table.insert("", 0, values=(
-                        p["name"], "ФИНИШ", "—", fmt_ms(elapsed_ms),
+                        p["name"], "ФИНИШ", "—", fmt_ms(total_ms),
                         p["rssi"] if p["rssi"] is not None else "—",
                         received.replace("T", " ")))
                     self.last_event_text.set(
                         f"ФИНИШ  •  {p['name']} ({pid})  •  {lap_no}/{self.race_laps} кругов  •  "
-                        f"ОБЩЕЕ ВРЕМЯ: {fmt_ms(elapsed_ms)}")
+                        f"ОБЩЕЕ ВРЕМЯ: {fmt_ms(total_ms)}")
                 else:
                     p["status"] = "В ЗАЕЗДЕ"
                     self.last_event_text.set(
