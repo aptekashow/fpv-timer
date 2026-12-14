@@ -254,7 +254,7 @@ class MainActivity : Activity() {
         try{
             stopMusic()
             player=MediaPlayer().apply{
-                setDataSource(this@MainActivity,uri);isLooping=true
+                setDataSource(this@MainActivity,uri);isLooping=false
                 setOnPreparedListener{if(phase=="running")it.start()}
                 setOnErrorListener{mp,_,_->mp.release();player=null;true}
                 prepareAsync()
