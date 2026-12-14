@@ -82,8 +82,8 @@ jobs:
       - name: Compile receiver and transponder
         run: |
           mkdir -p release
-          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/receiver/FPV_Timer_Receiver_v3_WIFI.ino --output-dir release/receiver
-          arduino-cli compile --fqbn esp32:esp32:esp32c3 firmware/transponder/FPV_Timer_Transponder_v2.ino --output-dir release/transponder
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/receiver/FPV_Timer_Receiver_v3_WIFI/FPV_Timer_Receiver_v3_WIFI.ino --output-dir release/receiver
+          arduino-cli compile --fqbn esp32:esp32:esp32c3 firmware/transponder/FPV_Timer_Transponder_v2/FPV_Timer_Transponder_v2.ino --output-dir release/transponder
           cp release/receiver/FPV_Timer_Receiver_v3_WIFI.ino.bin release/
           cp release/transponder/FPV_Timer_Transponder_v2.ino.bin release/
           zip -r release/FPV-Timer-Firmware-Source.zip firmware
