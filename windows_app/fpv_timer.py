@@ -1,9 +1,11 @@
 import csv
+import ctypes
 import json
 import queue
 import sys
 import threading
 import time
+import winsound
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -47,6 +49,42 @@ def safe_int(value, default=0):
         return default
 
 
+class Mp3Player:
+    """Small Windows MCI wrapper; no extra Python audio package is required."""
+
+    def __init__(self):
+        self.alias = "fpv_timer_music"
+        self.is_open = False
+        self.winmm = ctypes.windll.winmm
+
+    def _send(self, command):
+        result = self.winmm.mciSendStringW(command, None, 0, None)
+        if result:
+            error = ctypes.create_unicode_buffer(256)
+            self.winmm.mciGetErrorStringW(result, error, 256)
+            raise RuntimeError(error.value or f"MCI error {result}")
+
+    def play(self, path):
+        self.stop()
+        self._send(f'open "{Path(path)}" type mpegvideo alias {self.alias}')
+        self.is_open = True
+        try:
+            self._send(f"play {self.alias}")
+        except Exception:
+            self.stop()
+            raise
+
+    def stop(self):
+        if self.is_open:
+            try:
+                self._send(f"stop {self.alias}")
+            finally:
+                try:
+                    self._send(f"close {self.alias}")
+                finally:
+                    self.is_open = False
+
+
 class FPVTimerApp:
     def __init__(self, root):
         self.root = root
@@ -75,6 +113,19 @@ class FPVTimerApp:
         self.pilots = {}
         self.load_settings()
 
+        self.lap_count_var = tk.StringVar(value=str(self.race_laps))
+        self.countdown_label = None
+        self.start_btn = None
+        self.race_phase = "idle"
+        self.countdown_deadline = None
+        self.countdown_job = None
+        self.last_countdown_beep = None
+        self.race_start_monotonic = None
+        self.race_start_wall = None
+        self.music_dir = resource_path("music")
+        self.music_dir.mkdir(parents=True, exist_ok=True)
+        self.music_player = Mp3Player()
+
         self.port_var = tk.StringVar()
         self.connection_text = tk.StringVar(value="ПРИЁМНИК НЕ ПОДКЛЮЧЁН")
         self.receiver_text = tk.StringVar(value="ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ")
@@ -99,6 +150,10 @@ class FPVTimerApp:
                 saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             saved = {}
+        settings = saved.get("_settings", {}) if isinstance(saved, dict) else {}
+        self.race_laps = max(1, min(50, safe_int(settings.get("race_laps", 5), 5)))
+        self.music_enabled = bool(settings.get("music_enabled", True))
+        self.music_track = str(settings.get("music_track", "") or "")
         for i in range(1, PILOT_COUNT + 1):
             pid = f"FPV-{i:04d}"
             item = saved.get(pid, {})
@@ -107,6 +162,11 @@ class FPVTimerApp:
     def save_settings(self):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         data = {pid: {"name": p["name"], "enabled": p["enabled"]} for pid, p in self.pilots.items()}
+        data["_settings"] = {
+            "race_laps": self.race_laps,
+            "music_enabled": self.music_enabled,
+            "music_track": self.music_track,
+        }
         SETTINGS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     @staticmethod
@@ -115,7 +175,7 @@ class FPVTimerApp:
             "id": pid, "name": name, "enabled": enabled, "status": "ОЖИДАНИЕ",
             "laps": 0, "last_ms": None, "best_ms": None, "total_ms": None,
             "rssi": None, "last_seen": None, "flash": 0, "started": False,
-            "last_crossing_monotonic": None,
+            "finished": False, "last_crossing_monotonic": None,
         }
 
     def _setup_styles(self):
@@ -245,7 +305,29 @@ class FPVTimerApp:
         ctk.CTkLabel(race_panel, textvariable=self.race_text, font=("Segoe UI", 19, "bold"),
                      text_color="#F0F5FF").pack(anchor="w", padx=18, pady=(0, 4))
         ctk.CTkLabel(race_panel, textvariable=self.receiver_text, font=("Segoe UI", 10),
-                     text_color="#7D91B2").pack(anchor="w", padx=18, pady=(0, 14))
+                     text_color="#7D91B2").pack(anchor="w", padx=18, pady=(0, 8))
+        self.countdown_label = ctk.CTkLabel(
+            race_panel, text="СТАРТ НЕ ДАН", font=("Segoe UI Black", 27, "bold"),
+            text_color="#35D6C5")
+        self.countdown_label.pack(anchor="center", padx=18, pady=(2, 10))
+        race_controls = ctk.CTkFrame(race_panel, fg_color="transparent")
+        race_controls.pack(fill="x", padx=14, pady=(0, 14))
+        self.start_btn = ctk.CTkButton(
+            race_controls, text="▶  СТАРТ", width=150, height=42,
+            font=("Segoe UI", 14, "bold"), fg_color="#087F75",
+            hover_color="#0A9C8F", command=self.start_race)
+        self.start_btn.pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(race_controls, text="КРУГОВ:", font=("Segoe UI", 10, "bold"),
+                     text_color="#8EA3C4").pack(side="left", padx=(2, 6))
+        self.laps_menu = ctk.CTkOptionMenu(
+            race_controls, variable=self.lap_count_var,
+            values=[str(i) for i in range(1, 51)], width=72, height=36,
+            command=self.on_lap_count_change)
+        self.laps_menu.pack(side="left")
+        ctk.CTkButton(
+            race_controls, text="МУЗЫКА", width=100, height=36,
+            fg_color="#29364B", hover_color="#3A4C68",
+            command=self.open_music_settings).pack(side="right")
 
         ranking = ctk.CTkFrame(right, fg_color="#101B2D", corner_radius=18)
         ranking.grid(row=2, column=0, sticky="nsew", pady=(0, 14))
@@ -362,6 +444,7 @@ class FPVTimerApp:
                 event = json.loads(line)
                 if isinstance(event, dict):
                     event["_received"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                    event["_monotonic_received"] = time.monotonic()
                     self.events.put(event)
             except json.JSONDecodeError:
                 self.events.put({"type": "text", "message": line})
@@ -399,6 +482,7 @@ class FPVTimerApp:
                     event = json.loads(line)
                     if isinstance(event, dict):
                         event["_received"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                        event["_monotonic_received"] = time.monotonic()
                         self.events.put(event)
                 except json.JSONDecodeError:
                     self.events.put({"type": "text", "message": line})
@@ -448,67 +532,85 @@ class FPVTimerApp:
             if rssi is not None:
                 p["rssi"] = safe_int(rssi, None)
             if kind == "telemetry":
-                p["status"] = "СИГНАЛ BLE"
+                if self.race_phase != "running" and not p["started"]:
+                    p["status"] = "СИГНАЛ BLE"
+                else:
+                    p["status"] = "СИГНАЛ BLE"
                 self.receiver_text.set("ПРИЁМНИК ПОЛУЧАЕТ TELEMETRY")
             elif kind == "status":
                 p["status"] = str(event.get("state", "НА СВЯЗИ")).upper()
-            elif kind == "start":
-                p["started"] = True
-                p["status"] = "В ЗАЕЗДЕ"
-                p["laps"] = 0
-                p["last_ms"] = None
-                p["total_ms"] = 0
-                p["last_crossing_monotonic"] = time.monotonic()
-                self.race_text.set("ЗАЕЗД ИДЁТ")
-                self.last_event_text.set(f"СТАРТ  •  {p['name']} ({pid})")
-            elif kind == "lap":
-                # First crossing is the race start, never a completed lap.
-                # This also supports firmware that reports every crossing as "lap"
-                # instead of sending a separate "start" event.
-                if not p["started"]:
-                    p["started"] = True
-                    p["laps"] = 0
-                    p["last_ms"] = None
-                    p["total_ms"] = 0
-                    p["last_crossing_monotonic"] = time.monotonic()
-                    p["status"] = "В ЗАЕЗДЕ"
-                    self.race_text.set("ЗАЕЗД ИДЁТ")
-                    self.last_event_text.set(f"СТАРТ  •  {p['name']} ({pid}) — первый пролёт")
+            elif kind in ("start", "lap"):
+                crossing_time = safe_int(event.get("_monotonic_received"), 0)
+                if not crossing_time:
+                    crossing_time = time.monotonic()
+                if self.race_phase != "running" or self.race_start_monotonic is None:
+                    p["status"] = "ОЖИДАНИЕ СТАРТА"
                     self.update_pilot_cards()
-                    self.update_ranking()
                     return
-                # Second crossing = lap 1; later crossings complete subsequent laps.
+                if crossing_time < self.race_start_monotonic or p["finished"]:
+                    return
+
+                first_counted_crossing = not p["started"]
+                elapsed_ms = max(0, int((crossing_time - self.race_start_monotonic) * 1000))
+                firmware_lap_ms = safe_int(event.get("lap_time_ms"), -1)
+                if first_counted_crossing:
+                    # The first gate pass after the common start signal is lap 1.
+                    lap_ms = elapsed_ms
+                else:
+                    # Keep receiver-side high-resolution lap timing where available.
+                    lap_ms = firmware_lap_ms if firmware_lap_ms >= 0 else max(
+                        0, int((crossing_time - p["last_crossing_monotonic"]) * 1000))
+
                 lap_no = p["laps"] + 1
-                lap_ms = safe_int(event.get("lap_time_ms"), -1)
-                total_ms = safe_int(event.get("total_time_ms"), -1)
-                if lap_ms < 0:
-                    self.last_event_text.set(f"Пропущено событие круга без lap_time_ms: {pid}")
-                    return
                 p["laps"] = lap_no
                 p["last_ms"] = lap_ms
-                p["total_ms"] = total_ms if total_ms >= 0 else p["total_ms"]
-                p["last_crossing_monotonic"] = time.monotonic()
+                p["total_ms"] = elapsed_ms
+                p["last_crossing_monotonic"] = crossing_time
                 p["started"] = True
-                p["status"] = "В ЗАЕЗДЕ"
                 is_best = p["best_ms"] is None or lap_ms < p["best_ms"]
                 if is_best:
                     p["best_ms"] = lap_ms
                     p["flash"] = 10
+
                 self.rows.append({
                     "pilot_id": pid, "pilot": p["name"], "lap": lap_no,
-                    "lap_time_ms": lap_ms, "total_time_ms": p["total_ms"],
+                    "lap_time_ms": lap_ms, "total_time_ms": elapsed_ms,
                     "rssi": p["rssi"] if p["rssi"] is not None else "",
                     "received": received,
                 })
-                self.table.insert("", 0, values=(p["name"], lap_no, fmt_ms(lap_ms),
-                    fmt_ms(p["total_ms"]), p["rssi"] if p["rssi"] is not None else "—",
+                self.table.insert("", 0, values=(
+                    p["name"], lap_no, fmt_ms(lap_ms), fmt_ms(elapsed_ms),
+                    p["rssi"] if p["rssi"] is not None else "—",
                     received.replace("T", " ")))
-                marker = "  ★ ЛИЧНЫЙ РЕКОРД" if is_best else ""
-                self.last_event_text.set(f"{p['name']}  •  круг {lap_no}: {fmt_ms(lap_ms)}{marker}")
-                self.race_text.set("ЗАЕЗД ИДЁТ")
+
+                if lap_no >= self.race_laps:
+                    p["finished"] = True
+                    p["status"] = "ФИНИШ"
+                    p["total_ms"] = elapsed_ms
+                    p["last_crossing_monotonic"] = None
+                    self.rows.append({
+                        "pilot_id": pid, "pilot": p["name"], "lap": "ФИНИШ",
+                        "lap_time_ms": "", "total_time_ms": elapsed_ms,
+                        "rssi": p["rssi"] if p["rssi"] is not None else "",
+                        "received": received,
+                    })
+                    self.table.insert("", 0, values=(
+                        p["name"], "ФИНИШ", "—", fmt_ms(elapsed_ms),
+                        p["rssi"] if p["rssi"] is not None else "—",
+                        received.replace("T", " ")))
+                    self.last_event_text.set(
+                        f"ФИНИШ  •  {p['name']} ({pid})  •  {lap_no}/{self.race_laps} кругов  •  "
+                        f"ОБЩЕЕ ВРЕМЯ: {fmt_ms(elapsed_ms)}")
+                else:
+                    p["status"] = "В ЗАЕЗДЕ"
+                    self.last_event_text.set(
+                        f"{p['name']}  •  круг {lap_no}/{self.race_laps}: {fmt_ms(lap_ms)}"
+                        + ("  ★ ЛУЧШИЙ КРУГ" if is_best else ""))
+                finished_count = sum(1 for pilot in self.pilots.values() if pilot["finished"])
+                self.race_text.set(f"ЗАЕЗД ИДЁТ  •  ФИНИШ: {finished_count}")
             self.update_pilot_cards()
             self.update_ranking()
-            if kind == "lap":
+            if kind in ("start", "lap"):
                 self.update_best_lap(is_best)
         elif kind == "error":
             self.last_event_text.set(f"ОШИБКА ПРИЁМНИКА: {event.get('message', '')}")
@@ -555,11 +657,13 @@ class FPVTimerApp:
             card["best"].configure(text=fmt_ms(p["best_ms"]))
             card["laps"].configure(text=str(p["laps"]))
             live_total = p["total_ms"]
-            if p["started"] and p["last_crossing_monotonic"] is not None:
-                live_total = safe_int(live_total) + int((time.monotonic() - p["last_crossing_monotonic"]) * 1000)
+            if p["started"] and not p["finished"] and self.race_start_monotonic is not None:
+                live_total = int((time.monotonic() - self.race_start_monotonic) * 1000)
             card["total"].configure(text=fmt_ms(live_total))
             if p["status"] == "В ЗАЕЗДЕ":
                 card["status"].configure(text_color="#55E0B5", fg_color="#12352F")
+            elif p["status"] == "ФИНИШ":
+                card["status"].configure(text_color="#FFD166", fg_color="#493B1C")
             elif p["status"] == "СИГНАЛ BLE":
                 card["status"].configure(text_color="#72B7FF", fg_color="#172E4B")
             else:
@@ -599,6 +703,143 @@ class FPVTimerApp:
                     card["frame"].configure(border_color="#1D2D45", border_width=1)
         self.update_pilot_cards()
         self.root.after(250, self.animate)
+
+    def _beep_async(self, frequency, duration_ms):
+        def play():
+            try:
+                winsound.Beep(frequency, duration_ms)
+            except RuntimeError:
+                pass
+        threading.Thread(target=play, daemon=True).start()
+
+    def on_lap_count_change(self, value=None):
+        self.race_laps = max(1, min(50, safe_int(value or self.lap_count_var.get(), 5)))
+        self.lap_count_var.set(str(self.race_laps))
+        self.save_settings()
+
+    def start_race(self):
+        connected = (
+            self.ws_app is not None and self.ws_app.sock is not None and self.ws_app.sock.connected
+        ) if self.transport_var.get() == "Wi-Fi" else (
+            self.serial_port is not None and self.serial_port.is_open
+        )
+        if not connected:
+            messagebox.showwarning(APP_NAME, "Сначала подключитесь к приёмнику.")
+            return
+        if self.race_phase in ("countdown", "running"):
+            return
+        self.stop_music()
+        self.race_laps = max(1, min(50, safe_int(self.lap_count_var.get(), 5)))
+        self.save_settings()
+        self.race_phase = "countdown"
+        self.countdown_deadline = time.monotonic() + 10.0
+        self.last_countdown_beep = None
+        self.start_btn.configure(state="disabled", text="ОТСЧЁТ...")
+        self.race_text.set("ОБРАТНЫЙ ОТСЧЁТ")
+        self.countdown_label.configure(text="10", text_color="#FFD166")
+        self.last_event_text.set(f"Старт через 10 секунд  •  дистанция {self.race_laps} кругов")
+        self._countdown_tick()
+
+    def _countdown_tick(self):
+        if self.race_phase != "countdown" or self.countdown_deadline is None:
+            return
+        remaining_time = self.countdown_deadline - time.monotonic()
+        remaining = max(0, int(remaining_time + 0.999))
+        if remaining > 0:
+            self.countdown_label.configure(text=str(remaining), text_color="#FFD166")
+            if remaining <= 5 and remaining != self.last_countdown_beep:
+                self.last_countdown_beep = remaining
+                self._beep_async(880, 120)
+            self.countdown_job = self.root.after(50, self._countdown_tick)
+            return
+
+        self.race_phase = "running"
+        self.race_start_monotonic = time.monotonic()
+        self.race_start_wall = datetime.now().astimezone()
+        self.countdown_label.configure(text="СТАРТ!", text_color="#35D6C5")
+        self.race_text.set("ЗАЕЗД ИДЁТ")
+        self.last_event_text.set(
+            f"СТАРТ ЗАЕЗДА  •  {self.race_start_wall.strftime('%H:%M:%S')}  •  "
+            f"дистанция {self.race_laps} кругов")
+        self._beep_async(1450, 1000)
+        # Music begins only after the long start tone has finished.
+        self.root.after(1050, self.play_music_after_start)
+
+    def refresh_music_tracks(self):
+        self.music_dir.mkdir(parents=True, exist_ok=True)
+        return sorted(
+            (path.name for path in self.music_dir.iterdir()
+             if path.is_file() and path.suffix.lower() == ".mp3"),
+            key=str.lower)
+
+    def open_music_settings(self):
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("Музыка старта")
+        dialog.geometry("500x300")
+        dialog.configure(fg_color="#0D1525")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text="МУЗЫКА ПОСЛЕ СТАРТОВОГО СИГНАЛА",
+                     font=("Segoe UI", 17, "bold"), text_color="#F0F5FF").pack(
+                         anchor="w", padx=22, pady=(22, 12))
+        tracks = self.refresh_music_tracks()
+        enabled_var = tk.BooleanVar(value=self.music_enabled)
+        selected_var = tk.StringVar(
+            value=self.music_track if self.music_track in tracks else (tracks[0] if tracks else "Нет MP3-файлов"))
+        ctk.CTkCheckBox(
+            dialog, text="Включать музыку после сигнала старта",
+            variable=enabled_var, text_color="#DCE6F6").pack(anchor="w", padx=24, pady=8)
+        ctk.CTkLabel(dialog, text=f"Папка: {self.music_dir}",
+                     font=("Segoe UI", 10), text_color="#8EA3C4",
+                     wraplength=450).pack(anchor="w", padx=24, pady=(8, 4))
+        track_menu = ctk.CTkOptionMenu(
+            dialog, variable=selected_var, values=tracks or ["Нет MP3-файлов"],
+            width=440, height=36)
+        track_menu.pack(padx=24, pady=10)
+
+        def save_music():
+            self.music_enabled = bool(enabled_var.get())
+            chosen = selected_var.get()
+            self.music_track = chosen if chosen in tracks else ""
+            self.save_settings()
+            dialog.destroy()
+
+        def refresh_tracks():
+            nonlocal tracks
+            tracks = self.refresh_music_tracks()
+            track_menu.configure(values=tracks or ["Нет MP3-файлов"])
+            selected_var.set(self.music_track if self.music_track in tracks else (
+                tracks[0] if tracks else "Нет MP3-файлов"))
+
+        actions = ctk.CTkFrame(dialog, fg_color="transparent")
+        actions.pack(fill="x", padx=24, pady=(8, 18))
+        ctk.CTkButton(actions, text="ОБНОВИТЬ СПИСОК", width=170,
+                      fg_color="#29364B", hover_color="#3A4C68",
+                      command=refresh_tracks).pack(side="left")
+        ctk.CTkButton(actions, text="СОХРАНИТЬ", width=140,
+                      fg_color="#087F75", hover_color="#0A9C8F",
+                      command=save_music).pack(side="right")
+
+    def play_music_after_start(self):
+        if self.race_phase != "running" or not self.music_enabled:
+            return
+        tracks = self.refresh_music_tracks()
+        selected = self.music_track if self.music_track in tracks else (tracks[0] if tracks else "")
+        if not selected:
+            self.last_event_text.set("Заезд начался • папка music не содержит MP3")
+            return
+        try:
+            self.music_track = selected
+            self.music_player.play(self.music_dir / selected)
+            self.last_event_text.set(f"Музыка: {selected}")
+        except Exception as exc:
+            self.last_event_text.set(f"Не удалось запустить MP3: {exc}")
+
+    def stop_music(self):
+        try:
+            self.music_player.stop()
+        except Exception:
+            pass
 
     def edit_pilots(self):
         dialog = ctk.CTkToplevel(self.root)
@@ -643,6 +884,18 @@ class FPVTimerApp:
         if not messagebox.askyesno("Сброс заезда", "Очистить результаты всех шести пилотов и отправить RESET приёмнику?"):
             return
         try:
+            if self.countdown_job is not None:
+                try:
+                    self.root.after_cancel(self.countdown_job)
+                except tk.TclError:
+                    pass
+                self.countdown_job = None
+            self.race_phase = "idle"
+            self.countdown_deadline = None
+            self.race_start_monotonic = None
+            self.stop_music()
+            self.start_btn.configure(state="normal", text="▶  СТАРТ")
+            self.countdown_label.configure(text="СТАРТ НЕ ДАН", text_color="#35D6C5")
             self.send_command("RESET")
             for pid, old in list(self.pilots.items()):
                 self.pilots[pid] = self.new_pilot(pid, old["name"], old["enabled"])
@@ -651,6 +904,7 @@ class FPVTimerApp:
                 self.table.delete(item)
             self.race_text.set("ГОТОВ К ЗАЕЗДУ")
             self.last_event_text.set("Результаты сброшены")
+            self.countdown_label.configure(text="СТАРТ НЕ ДАН", text_color="#35D6C5")
             self.update_pilot_cards()
             self.update_ranking()
         except (serial.SerialException, OSError) as exc:
@@ -711,6 +965,7 @@ class FPVTimerApp:
         self.receiver_text.set("ОЖИДАНИЕ ПОДКЛЮЧЕНИЯ")
 
     def on_close(self):
+        self.stop_music()
         self.disconnect()
         self.root.destroy()
 
