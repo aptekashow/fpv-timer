@@ -2,9 +2,9 @@ name: Release FPV Timer
 
 on:
   push:
-    branches: [wifi-apps]
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
