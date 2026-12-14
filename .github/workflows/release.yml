@@ -30,7 +30,7 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart('v') } else { "1.2.0" }
           iscc /DMyAppVersion=$version windows_app/installer.iss
       - name: Stage release files
         shell: pwsh
@@ -76,7 +76,7 @@ jobs:
       - name: Install ESP32 core and libraries
         run: |
           arduino-cli core update-index
-          arduino-cli core install esp32:esp32@4.0.0
+          arduino-cli core install esp32:esp32
           arduino-cli lib install "NimBLE-Arduino"
           arduino-cli lib install "WebSockets"
       - name: Compile receiver and transponder
