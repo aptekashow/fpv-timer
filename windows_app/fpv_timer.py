@@ -636,8 +636,7 @@ class FPVTimerApp:
                         + ("  ★ ЛУЧШИЙ КРУГ" if is_best else ""))
                 finished_count = sum(1 for pilot in self.pilots.values() if pilot["finished"])
                 self.race_text.set(f"ЗАЕЗД ИДЁТ  •  ФИНИШ: {finished_count}")
-                active_pilots = [pilot for pilot in self.pilots.values() if pilot["started"] or pilot["finished"]]
-                if active_pilots and all(pilot["finished"] for pilot in active_pilots):
+                if finished_count == sum(1 for pilot in self.pilots.values() if pilot["enabled"]):
                     self.stop_race(all_finished=True)
             self.update_pilot_cards()
             self.update_ranking()
