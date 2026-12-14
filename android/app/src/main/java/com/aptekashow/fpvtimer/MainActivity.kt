@@ -150,6 +150,9 @@ class MainActivity : Activity() {
         footer.addView(btn("СБРОС"){resetRace()},LinearLayout.LayoutParams(-2,dp(44)).apply{marginStart=dp(6)})
         root.addView(footer)
         renderPilots();updateControls()
+        if(socket!=null){status.text="ПРИЁМНИК ПОДКЛЮЧЁН";connect.text="ОТКЛЮЧИТЬ"}
+        if(phase=="running"){raceLabel.text="ЗАЕЗД ИДЁТ";countdownLabel.text="СТАРТ!"}
+        if(phase=="stopped"){countdownLabel.text="ФИНИШ"}
     }
 
     private fun connectWifi() {
@@ -261,8 +264,10 @@ class MainActivity : Activity() {
     private fun stopMusic(){try{player?.stop()}catch(_:Exception){};player?.release();player=null}
     private fun stopRace(all:Boolean=false){
         if(phase!="countdown"&&phase!="running")return
-        handler.removeCallbacks(countdown);stopMusic();phase="stopped"
-        pilots.values.filter{!it.finished}.forEach{it.status="ЧМО"}
+        handler.removeCallbacks(countdown);stopMusic()
+        val elapsed=if(phase=="running")max(0L,SystemClock.elapsedRealtime()-raceAt) else 0L
+        phase="stopped"
+        pilots.values.filter{!it.finished}.forEach{it.status="ЧМО";if(it.started)it.total=elapsed}
         raceLabel.text=if(all)"ВСЕ ФИНИШИРОВАЛИ" else "ЗАЕЗД ОСТАНОВЛЕН"
         countdownLabel.text="ФИНИШ";updateControls();renderPilots()
     }
@@ -295,7 +300,8 @@ class MainActivity : Activity() {
         ordered.forEachIndexed{index,pilot->
             val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(3),dp(9),dp(3),dp(9))
                 setBackgroundColor(if(index%2==0)colors.panel else colors.bg);isClickable=true;setOnClickListener{showChart(pilot)}}
-            listOf((index+1).toString(),pilot.name,pilot.laps.toString(),formatMs(pilot.total),pilot.best?.let{formatMs(it)}?:"—",pilot.status)
+            val total=if(pilot.started&&!pilot.finished&&phase=="running")formatMs(SystemClock.elapsedRealtime()-raceAt) else formatMs(pilot.total)
+            listOf((index+1).toString(),pilot.name,pilot.laps.toString(),total,pilot.best?.let{formatMs(it)}?:"—",pilot.status)
                 .forEachIndexed{col,value->row.addView(text(value,9f,if(col==5&&pilot.status=="ЧМО")Color.RED else colors.text,col==0),
                     LinearLayout.LayoutParams(0,-2,if(col==1)1.5f else 1f))}
             list.addView(row)
