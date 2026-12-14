@@ -540,8 +540,9 @@ class FPVTimerApp:
             elif kind == "status":
                 p["status"] = str(event.get("state", "НА СВЯЗИ")).upper()
             elif kind in ("start", "lap"):
-                crossing_time = safe_int(event.get("_monotonic_received"), 0)
-                if not crossing_time:
+                try:
+                    crossing_time = float(event.get("_monotonic_received", time.monotonic()))
+                except (TypeError, ValueError):
                     crossing_time = time.monotonic()
                 if self.race_phase != "running" or self.race_start_monotonic is None:
                     p["status"] = "ОЖИДАНИЕ СТАРТА"
