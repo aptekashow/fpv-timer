@@ -25,8 +25,8 @@ DIY-система хронометража FPV-заездов на BLE: ESP32-C
 Подробная инструкция: [firmware/README_RU.md](firmware/README_RU.md).
 
 Кратко:
-- Приёмник: `firmware/receiver/FPV_Timer_Receiver_v3_WIFI.ino`, плата `ESP32S3 Dev Module`.
-- Транспондер: `firmware/transponder/FPV_Timer_Transponder_v2.ino`, плата `ESP32C3 Dev Module`.
+- Приёмник: `firmware/receiver/FPV_Timer_Receiver_v3_WIFI/FPV_Timer_Receiver_v3_WIFI.ino`, плата `ESP32S3 Dev Module`.
+- Транспондер: `firmware/transponder/FPV_Timer_Transponder_v2/FPV_Timer_Transponder_v2.ino`, плата `ESP32C3 Dev Module`.
 - Библиотеки: NimBLE-Arduino 2.x; для приёмника также WebSockets (Links2004).
 - Для каждого дополнительного пилота прошивается отдельный ESP32-C3 с уникальным именем `FPV-0001` ... `FPV-0006`.
 
