@@ -215,11 +215,18 @@ final class RaceModel: ObservableObject {
         } catch { connection = "НЕ УДАЛОСЬ СОХРАНИТЬ ФАЙЛ" }
     }
     private func playMusic() {
-        guard musicEnabled, let data = musicBookmark,
-              let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: false),
+        guard musicEnabled, let data = musicBookmark else { return }
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale),
               url.startAccessingSecurityScopedResource() else { return }
-        do { player = try AVAudioPlayer(contentsOf: url); player?.prepareToPlay(); player?.play() }
-        catch { connection = "ОШИБКА MP3: \(error.localizedDescription)" }
+        do {
+            player = try AVAudioPlayer(contentsOf: url)
+            player?.prepareToPlay()
+            player?.play()
+        } catch {
+            url.stopAccessingSecurityScopedResource()
+            connection = "ОШИБКА MP3: \(error.localizedDescription)"
+        }
     }
     func time(_ ms: Int?) -> String {
         guard let ms else { return "—" }
