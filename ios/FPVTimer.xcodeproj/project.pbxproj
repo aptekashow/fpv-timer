@@ -1,0 +1,26 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+  A00000000000000000000001 = {isa = PBXBuildFile; fileRef = A00000000000000000000011; };
+  A00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FPVTimerApp.swift; sourceTree = "<group>"; };
+  A00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+  A00000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FPVTimer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000002, A00000000000000000000003,); sourceTree = "<group>"; };
+  A00000000000000000000006 = {isa = PBXGroup; children = (A00000000000000000000005, A00000000000000000000004,); sourceTree = "<group>"; };
+  A00000000000000000000007 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000020; buildPhases = (A00000000000000000000030, A00000000000000000000031,); buildRules = (); dependencies = (); name = FPVTimer; productName = FPVTimer; productReference = A00000000000000000000004; productType = "com.apple.product-type.application"; };
+  A00000000000000000000008 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {A00000000000000000000007 = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = A00000000000000000000021; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = A00000000000000000000006; productRefGroup = A00000000000000000000006; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000007,); };
+  A00000000000000000000011 = {isa = PBXBuildFile; fileRef = A00000000000000000000002; };
+  A00000000000000000000030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000011,); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000031 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  A00000000000000000000020 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000040, A00000000000000000000041,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  A00000000000000000000021 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000042, A00000000000000000000043,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  A00000000000000000000040 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = com.aptekashow.fpvtimer; PRODUCT_NAME = FPVTimer; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+  A00000000000000000000041 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = com.aptekashow.fpvtimer; PRODUCT_NAME = FPVTimer; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+  A00000000000000000000042 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; SDKROOT = iphoneos; }; name = Debug; };
+  A00000000000000000000043 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; SDKROOT = iphoneos; }; name = Release; };
+ };
+ rootObject = A00000000000000000000008;
+}
