@@ -337,12 +337,18 @@ struct RaceView: View {
     }
 
     private var results: some View {
+        let ordered = model.pilots.sorted { a, b in
+            if a.finished != b.finished { return a.finished }
+            if a.laps != b.laps { return a.laps > b.laps }
+            return a.total < b.total
+        }
         NavigationStack {
             List {
-                ForEach(Array(model.pilots.sorted { a, b in if a.finished != b.finished { return a.finished }; if a.laps != b.laps { return a.laps > b.laps }; return a.total < b.total }.enumerated()), id: \.element.id) { index, p in
+                ForEach(ordered) { p in
+                    let index = (ordered.firstIndex(where: { $0.id == p.id }) ?? 0) + 1
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
-                            Text("#\(index + 1)  \(p.name)").fontWeight(.bold)
+                            Text("#\(index)  \(p.name)").fontWeight(.bold)
                             Spacer()
                             Text(p.status).font(.caption).foregroundStyle(p.finished ? .green : .secondary)
                         }
