@@ -216,7 +216,7 @@ final class RaceModel: ObservableObject {
     }
     private func playMusic() {
         guard musicEnabled, let data = musicBookmark,
-              let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: nil),
+              let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: false),
               url.startAccessingSecurityScopedResource() else { return }
         do { player = try AVAudioPlayer(contentsOf: url); player?.prepareToPlay(); player?.play() }
         catch { connection = "ОШИБКА MP3: \(error.localizedDescription)" }
@@ -342,7 +342,7 @@ struct RaceView: View {
             if a.laps != b.laps { return a.laps > b.laps }
             return a.total < b.total
         }
-        NavigationStack {
+        return NavigationStack {
             List {
                 ForEach(ordered) { p in
                     let index = (ordered.firstIndex(where: { $0.id == p.id }) ?? 0) + 1
