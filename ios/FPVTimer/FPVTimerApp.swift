@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import Network
 import AVFoundation
 import AudioToolbox
@@ -207,7 +208,7 @@ final class RaceModel: ObservableObject {
         guard url.startAccessingSecurityScopedResource() else { return }
         defer { url.stopAccessingSecurityScopedResource() }
         do {
-            musicBookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+            musicBookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
             UserDefaults.standard.set(musicBookmark, forKey: "music_bookmark")
             UserDefaults.standard.set(url.lastPathComponent, forKey: "music_name")
             selectedMusicName = url.lastPathComponent
@@ -215,7 +216,7 @@ final class RaceModel: ObservableObject {
     }
     private func playMusic() {
         guard musicEnabled, let data = musicBookmark,
-              let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: nil),
+              let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: nil),
               url.startAccessingSecurityScopedResource() else { return }
         do { player = try AVAudioPlayer(contentsOf: url); player?.prepareToPlay(); player?.play() }
         catch { connection = "ОШИБКА MP3: \(error.localizedDescription)" }
@@ -338,7 +339,7 @@ struct RaceView: View {
     private var results: some View {
         NavigationStack {
             List {
-                ForEach(Array(model.pilots.sorted { ($0.finished ? 0 : 1, -$0.laps, $0.total) < ($1.finished ? 0 : 1, -$1.laps, $1.total) }.enumerated()), id: \.element.id) { index, p in
+                ForEach(Array(model.pilots.sorted { a, b in if a.finished != b.finished { return a.finished }; if a.laps != b.laps { return a.laps > b.laps }; return a.total < b.total }.enumerated()), id: \.element.id) { index, p in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
                             Text("#\(index + 1)  \(p.name)").fontWeight(.bold)
